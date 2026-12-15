@@ -1,0 +1,114 @@
+# Release Verdict (`release-verdict`) — Codegeist App Requirements
+
+> **Category:** Software Teams  
+> **Target Persona:** Release Managers, Engineering Leads, and Developers shipping versioned releases in Jira & Confluence.  
+> **Theme Alignment:** *"Build with context, ship with confidence"* — proactive workflow gates embedded directly in Jira, backed by cross-product context (Jira + Confluence + Teamwork Graph + Rovo).
+
+---
+
+## 1. Core Concept (One Cohesive Product)
+
+A single Atlassian Forge app that connects three tightly linked capabilities into a closed feedback loop:
+
+1. **Ghost of Projects Past** (Jira Issue Panel) — Warns about past incidents and rollbacks related to the current ticket.
+2. **Butterfly Effect** (Jira Project Page — Tab 1) — Visualizes cascading delay impact across linked tickets and teams.
+3. **Ticket Courtroom** (Jira Project Page — Tab 2) — Auto-prepares a proactive "Ship vs. Don't Ship" release gate using findings from both modules, captures the human release manager's verdict, and saves it to Confluence so it feeds back into the Ghost for future releases.
+4. **MCP Release Check** (`rovo:mcp` — Optional Bonus-Prize Hook) — Exposes release readiness and historical risk checks to external AI coding agents (Claude Code, Cursor, Codex).
+
+---
+
+## 2. Feature Requirements
+
+### 2.1 Ghost of Projects Past (Historical Risk Check)
+
+- **Location:** Jira Issue Panel (`jira:issuePanel`)
+- **Behavior:** Automatically runs when a user opens a Jira ticket (no chat window required). Searches historical Jira issues, issue comments, and Confluence pages (via Jira/Confluence APIs + Teamwork Graph API) for similar past work, rollbacks, postmortems, and previous Courtroom verdicts.
+- **Expected Input:**
+  - Active Jira issue context: `issueKey`, `summary`, `description`, `labels`, `components`.
+  - Historical project data: past Jira issues (resolved/rolled back), issue comments, and Confluence pages (incident reports & saved Courtroom verdicts).
+- **Expected Output:**
+  - Risk status badge (`Low`, `Medium`, `High` historical risk).
+  - Concise warning summary referencing past incidents (e.g., *"A similar feature was rolled back in March because customers were charged twice. Has this been fixed?"*).
+  - Clickable links to the matching source Jira tickets and Confluence pages.
+  - Actionable checklist/prompt for the developer to acknowledge or link a mitigation test.
+
+---
+
+### 2.2 Butterfly Effect (Dependency Blast Radius)
+
+- **Location:** Jira Project Page (`jira:projectPage` — Tab 1: *Blast Radius*)
+- **Behavior:** Reads all tickets in a selected release (`fixVersion`) or project, traverses issue links (`blocks` / `is blocked by`), checks due dates, statuses, and assignees, and highlights downstream ripple effects when an upstream ticket is delayed or at risk.
+- **Expected Input:**
+  - Selected Jira project and `fixVersion` (e.g., `Version 2.0`).
+  - Ticket fields: `status`, `dueDate`, `assignee`, `issuelinks` (`blocks` / `is blocked by`), and team/component metadata.
+  - Optional user simulation input: *"What if ticket X slips by N days?"*
+- **Expected Output:**
+  - Interactive visual dependency chain/graph showing upstream blockers and downstream impacted tickets (e.g., `Payment API (2 days late)` → `Checkout testing (Meena)` → `Version 2.0` → `Friday sale announcement (Marketing)`).
+  - Visual cascade state: impacted nodes highlight in red/amber with exact delay propagation, affected assignees, and impacted dates.
+  - Structured list of blocked items and affected owners passed to Ticket Courtroom.
+
+---
+
+### 2.3 Ticket Courtroom (Proactive Release Gate & Memory Loop)
+
+- **Location:** Jira Project Page (`jira:projectPage` — Tab 2: *Release Courtroom*) + Rovo Agent
+- **Behavior:** Acts as a **proactive release gate** (not a blank chat window). When a release manager opens a `fixVersion`, the app automatically aggregates all tickets in that release plus findings from **Ghost of Projects Past** and **Butterfly Effect**, and uses a Rovo agent to generate a structured two-sided release brief. The human release manager renders the final verdict, which is persisted to Confluence and indexed back into the Ghost.
+- **Expected Input:**
+  - Selected `fixVersion` (all tickets in the release, their statuses, and test/QA states).
+  - Aggregated findings from **Ghost of Projects Past** (unresolved historical risks on tickets in this release).
+  - Aggregated findings from **Butterfly Effect** (active blockers, overdue items, downstream impacts).
+  - Human release manager's decision: Verdict (`Approve Release` / `Delay Release` / `Ship with Conditions`), target date (e.g., *"Delay to Monday"*), and rationale notes.
+- **Expected Output:**
+  - **Proactive Release Brief** rendered directly on the page:
+    - **"Ship" Case:** Concrete positive evidence (e.g., *"18 of 20 tickets are Done; login and cart tests passed."*).
+    - **"Don't Ship" Case:** Concrete risk evidence (e.g., *"Payment API is 2 days late; double-charge incident from March has no linked regression test."*).
+  - **Human Verdict Controls:** One-click decision actions + rationale input.
+  - **Confluence Verdict Page:** Automatically created/updated Confluence page recording the verdict, timestamp, release version, evidence snapshot, and rationale.
+  - **Closed Loop Confirmation:** The saved Confluence verdict is immediately discoverable by **Ghost of Projects Past** on future related tickets.
+
+---
+
+### 2.4 Atlassian MCP Tool Exposure (Bonus-Prize Module)
+
+- **Location:** Forge `rovo:mcp` module
+- **Behavior:** Exposes read-only release risk intelligence so developers working in IDEs (Claude Code, Cursor, Codex) can check risk without leaving their editor.
+- **Expected Input:**
+  - `check_release_readiness(projectKey, fixVersion)` — Release identifier.
+  - `get_historical_risks(issueKey)` — Ticket key.
+- **Expected Output:**
+  - Structured JSON summary containing risk level, active blockers (from Butterfly Effect), historical warnings (from Ghost), and latest Courtroom verdict link.
+
+---
+
+### 2.5 Judge Sandbox Seeder (Demo Utility)
+
+- **Location:** Settings/Utility drawer on the Jira Project Page
+- **Behavior:** Allows judges testing on a fresh demo site to seed a realistic sample dataset in one click, while keeping all app logic 100% dynamic on live Jira/Confluence data.
+- **Expected Input:**
+  - Target Jira project key and Confluence space key.
+  - User clicks **"Seed Sample Scenario (Shopping App v2.0)"**.
+- **Expected Output:**
+  - Creates ~20 realistic Jira tickets (including `fixVersion: Version 2.0`, linked `blocks` chains, overdue `Payment API`, `Add one-click payment`, `Checkout testing`, `Friday sale announcement`) and 2–3 Confluence pages (including the March double-charge incident report).
+  - Any subsequent manual edit by a judge (changing a due date, resolving a blocker, adding a ticket) dynamically updates Ghost, Butterfly Effect, and Courtroom outputs.
+
+---
+
+## 3. End-to-End Golden Journey (Demo Scenario)
+
+1. **Historical Warning (Ghost):** Ravi opens Jira ticket **"Add one-click payment"**. The Ghost panel immediately warns: *"A similar feature was rolled back in March because customers were charged twice. See the incident report. Has this been fixed?"*
+2. **Blast Radius (Butterfly Effect):** The release manager opens the project page for **"Version 2.0: new checkout"**. **"Payment API"** is 2 days late; the graph turns red step-by-step showing it blocks **"Checkout testing" (Meena)** → **"Version 2.0"** → **"Friday sale announcement" (Marketing)**.
+3. **Release Gate (Ticket Courtroom):** On the Courtroom tab, the **Ship** case cites 18/20 tickets Done and passing login/cart tests; the **Don't Ship** case cites the late Payment API and missing double-charge regression test.
+4. **Human Verdict & Loop Closure:** The release manager chooses **"Delay to Monday"** and saves. The app creates a Confluence verdict page. Opening a related payment ticket immediately surfaces this new verdict in **Ghost of Projects Past**.
+
+---
+
+## 4. Technical & Hackathon Constraints
+
+- **Platform:** Atlassian Forge (UI Kit / Custom UI, Jira & Confluence REST APIs, Forge KVS for lightweight state).
+- **AI & Context Stack:**
+  - Use **Teamwork Graph API** (preview, no allowlisting required) + **Rovo Agent** (enabled on judges' test sites).
+  - **Avoid `@forge/llm`** unless billing is explicitly attached (no free hackathon credits for Forge LLMs).
+- **Dynamic Data Only:** Zero hardcoded demo paths—all UI views must compute live from Jira/Confluence APIs so judges can modify tickets and see real-time changes.
+- **Submission Notes for Judges:**
+  - Explicitly note that **MCP tools** need to be toggled on in app settings to test the `rovo:mcp` capability.
+  - Include instructions for the one-click **Seed Sample Scenario** utility for quick verification on a fresh sandbox.

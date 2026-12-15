@@ -1,0 +1,4 @@
+.env
+forge-auth.cmd
+node_modules/
+.DS_Store
