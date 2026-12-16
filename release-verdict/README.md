@@ -37,3 +37,33 @@ forge tunnel
 ## Support
 
 See [Get help](https://developer.atlassian.com/platform/forge/get-help/) for how to get help and provide feedback.
+
+### Butterfly Effect (Blast Radius)
+
+Open **Release Verdict → Blast Radius** on a Jira project. The page selects the
+next unreleased fix version by release date, or shows the whole project if
+there is none. Refresh to read Jira again. Change the project key or version
+to inspect another release you have access to. Both the dependency steps and
+the keyboard-friendly list link back to Jira.
+
+- The graph reads paginated Jira search results and follows Blocks links in
+  both directions, including outside the selected project/version. Linked
+  issues are searched as the viewer; inaccessible issue details are never
+  turned into graph nodes.
+- Due dates are compared in the viewer's calendar. Unfinished overdue issues
+  are projected to at least today. Known Jira remaining estimates are rounded
+  up to whole calendar days; simulation adds 0–60 days to the selected
+  issue's projected finish. Unscheduled work, cycles, or incomplete data
+  can make the projected release date uncertain.
+- Simulation runs in the browser and never writes to Jira. The reusable
+  server function `getBlastRadiusFindings(selection)` in
+  `src/blast-radius/forge-adapter.js` exposes live findings for future
+  caller-authorized Courtroom/MCP integrations. Those consumers and the judge
+  seeder are not implemented by this module.
+
+Run `npm ci --legacy-peer-deps`, `npm run lint` and `npm test` from this app
+directory. The tests cover T1–T7 from the PRD against fixtures, plus Jira
+pagination, permission-safe loading, partial errors and selection validation.
+On a Forge test site, repeat T1–T7 against real Jira tickets, including
+resolving a blocker and refreshing, and verify that a restricted cross-project
+issue is hidden when viewed by a user without access.

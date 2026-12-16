@@ -1,4 +1,5 @@
 import Resolver from '@forge/resolver';
+import { listBlastRadiusVersions, loadBlastRadius } from '../blast-radius/forge-adapter';
 import { scanGhostHistory, saveMitigation } from './ghost';
 
 const resolver = new Resolver();
@@ -34,5 +35,15 @@ resolver.define('saveMitigation', async (req) => {
     return { error: err?.message || 'Failed to save mitigation.' };
   }
 });
+
+resolver.define('listBlastRadiusVersions', ({ context, payload }) =>
+  listBlastRadiusVersions(payload?.projectKey || context?.extension?.project?.key));
+
+resolver.define('loadBlastRadius', ({ context, payload }) => loadBlastRadius({
+  projectKey: payload?.projectKey || context?.extension?.project?.key,
+  versionId: payload?.versionId || '',
+  siteUrl: context?.siteUrl || '',
+  timeZone: payload?.timeZone,
+}));
 
 export const handler = resolver.getDefinitions();

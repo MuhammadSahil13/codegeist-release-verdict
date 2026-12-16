@@ -1,0 +1,242 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import ForgeReconciler, {
+  Box, Button, ButtonGroup, Heading, Inline, Label, Link, Lozenge, SectionMessage,
+  Select, Spinner, Stack, Tabs, TabList, Tab, TabPanel, Text, Textfield, xcss,
+} from '@forge/react';
+import { invoke, view } from '@forge/bridge';
+import { computeBlastRadius } from '../blast-radius/graph.mjs';
+import { defaultVersion } from '../blast-radius/jira-data.mjs';
+
+const card = xcss({ padding: 'space.150', borderStyle: 'solid', borderWidth: 'border.width', borderColor: 'color.border', borderRadius: 'border.radius.100' });
+const states = { late: 'removed', impacted: 'moved', neutral: 'default' };
+const changeLabel = (item) => item.done ? 'Done'
+  : item.state === 'late' ? item.simulated ? `Simulated +${item.simulated} days` : `${item.daysLate} days late`
+    : item.state === 'impacted' ? (item.impactedDate ? `Impacted: ${item.impactedDate}` : 'Blocked: no date')
+      : item.absorbedSlack ? `${item.absorbedSlack} days of delay absorbed` : 'No projected delay';
+
+function IssueCard({ issue, baseline, critical, inspect, siteUrl }) {
+  const changed = baseline && (baseline.state !== issue.state || baseline.impactedDate !== issue.impactedDate);
+  return (
+    <Box xcss={card}>
+      <Stack space="space.075">
+        <Link href={`${siteUrl}/browse/${encodeURIComponent(issue.key)}`} openNewTab>{issue.key} · {issue.summary}</Link>
+        <Inline space="space.100" shouldWrap>
+          <Lozenge appearance={states[issue.state]}>{changeLabel(issue)}</Lozenge>
+          {changed ? <Lozenge appearance="new">Simulated change</Lozenge> : null}
+          {critical ? <Lozenge appearance="inprogress">Critical chain</Lozenge> : null}
+        </Inline>
+        <Text>{issue.assignee} · {issue.status} · Due: {issue.plannedDate ?? 'No date'}</Text>
+        {changed ? <Text>Live: {baseline.impactedDate ?? baseline.plannedDate ?? 'No date'} → Simulated: {issue.impactedDate ?? issue.plannedDate ?? 'No date'}</Text> : null}
+        {issue.upstream.length ? <Text>← {issue.upstream.join(', ')}</Text> : null}
+        {issue.downstream.length ? <Text>→ {issue.downstream.join(', ')}</Text> : null}
+        {!issue.inRelease ? <Text>Outside selection</Text> : null}
+        <Button appearance="subtle" onClick={() => inspect(issue.key)}>Details for {issue.key}</Button>
+      </Stack>
+    </Box>
+  );
+}
+
+const projectOf = (context) => context.extension?.project?.key;
+const listOption = (label, value) => ({ label, value });
+
+function BlastRadius() {
+  const [projectKey, setProjectKey] = useState('');
+  const [projectDraft, setProjectDraft] = useState('');
+  const [versions, setVersions] = useState([]);
+  const [versionId, setVersionId] = useState('');
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [simKey, setSimKey] = useState('');
+  const [simDays, setSimDays] = useState('3');
+  const [layout, setLayout] = useState('graph');
+  const [group, setGroup] = useState('');
+  const [hideNeutral, setHideNeutral] = useState(false);
+  const [detail, setDetail] = useState('');
+  const [offset, setOffset] = useState(0);
+  const sequence = useRef(0);
+
+  async function load(project, selected) {
+    const call = ++sequence.current;
+    setLoading(true);
+    setError('');
+    setData(null);
+    setSimKey('');
+    setDetail('');
+    setGroup('');
+    setOffset(0);
+    try {
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const available = await invoke('listBlastRadiusVersions', { projectKey: project });
+      const id = selected === undefined ? defaultVersion(available) : selected;
+      const graph = await invoke('loadBlastRadius', { projectKey: project, versionId: id, timeZone });
+      if (call !== sequence.current) return;
+      setProjectKey(project);
+      setProjectDraft(project);
+      setVersions(available);
+      setVersionId(id);
+      setData(graph);
+    } catch (e) {
+      if (call === sequence.current) setError(e?.message ?? 'Could not load the dependency graph.');
+    } finally {
+      if (call === sequence.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    view.getContext().then((context) => {
+      if (!active) return;
+      const key = projectOf(context);
+      if (!key) {
+        setLoading(false);
+        setError('No project detected. Enter your Jira project key to start.');
+        return;
+      }
+      setProjectDraft(key);
+      load(key);
+    }).catch(() => {
+      if (active) {
+        setLoading(false);
+        setError('Could not read the Jira project context.');
+      }
+    });
+    return () => { active = false; sequence.current += 1; };
+  }, []);
+
+  const validSlip = /^\d{1,2}$/.test(simDays) && Number(simDays) <= 60;
+  const live = useMemo(() => data && computeBlastRadius(data), [data]);
+  const sim = useMemo(() => data && simKey && validSlip ? computeBlastRadius(data, { key: simKey, days: Number(simDays) }) : null,
+    [data, simKey, simDays, validSlip]);
+  const baseByKey = useMemo(() => new Map((live?.items ?? []).map((issue) => [issue.key, issue])), [live]);
+  const shown = sim ?? live;
+  const issueDetails = shown?.items.find((issue) => issue.key === detail);
+  const groups = [...new Set((shown?.items ?? []).flatMap((issue) => issue.groups))].sort();
+  const filtered = (shown?.items ?? []).filter((issue) => (!group || issue.groups.includes(group))
+    && (!hideNeutral || issue.state !== 'neutral'));
+  const levels = [...new Set(filtered.map((issue) => issue.level))].sort((a, b) => a - b);
+  const visibleLevels = levels.slice(offset, offset + 4);
+  const pageStart = Math.floor(offset / 30) * 30;
+  const renderIssue = (issue) => (
+    <IssueCard key={issue.key} issue={issue} baseline={sim ? baseByKey.get(issue.key) : null}
+      critical={shown.findings.criticalChain.includes(issue.key)} inspect={setDetail} siteUrl={data.siteUrl} />
+  );
+
+  return (
+    <Stack space="space.200">
+      <Heading as="h1">Release Verdict</Heading>
+      <Tabs id="release-verdict">
+        <TabList><Tab>Blast Radius</Tab></TabList>
+        <TabPanel>
+          <Stack space="space.200">
+            <Inline space="space.150" alignBlock="end" shouldWrap>
+              <Stack space="space.050">
+                <Label labelFor="project-key">Project key</Label>
+                <Textfield id="project-key" value={projectDraft} onChange={(e) => setProjectDraft(e.target.value)} />
+              </Stack>
+              <Button isDisabled={loading || !projectDraft.trim()} onClick={() => load(projectDraft.trim().toUpperCase())}>Load project</Button>
+              <Stack space="space.050">
+                <Label labelFor="release-version">Fix version</Label>
+                <Select inputId="release-version" isDisabled={loading || !projectKey}
+                  options={[listOption('All project issues', ''), ...versions.map((v) => listOption(v.name, v.id))]}
+                  value={listOption(versions.find((v) => v.id === versionId)?.name ?? 'All project issues', versionId)}
+                  onChange={(option) => load(projectKey, option?.value ?? '')} />
+              </Stack>
+              <Button isDisabled={loading || !projectKey} onClick={() => load(projectKey, versionId)}>Refresh live data</Button>
+            </Inline>
+            {loading ? <Inline space="space.100"><Spinner size="small" /><Text>Reading Jira issues and dependency links…</Text></Inline> : null}
+            {error ? <SectionMessage title="Could not load Blast Radius" appearance="error"><Text>{error}</Text></SectionMessage> : null}
+            {data && shown ? (
+              <Stack space="space.200">
+                <Text>Computed {new Date(data.computedAt).toLocaleString()} · {data.nodes.length} visible issues loaded ({data.releaseCount} in selection)</Text>
+                {data.partial || data.limited ? <SectionMessage appearance="warning" title="Partial graph">
+                  <Text>{data.limited ? 'The linked-issue limit was reached. Narrow the selection to see more of its dependency chain.' : 'A linked issue request failed. Refresh before using this for a release decision.'}</Text>
+                </SectionMessage> : null}
+                {shown.cycles.length ? <SectionMessage appearance="warning" title="Dependency cycle detected">
+                  <Text>{shown.cycles.map((path) => path.join(' → ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
+                </SectionMessage> : null}
+                <Inline space="space.150" shouldWrap>
+                  <Lozenge appearance="removed">{shown.findings.activeBlockers.length} late blockers</Lozenge>
+                  <Lozenge appearance="moved">{shown.findings.blockedItems.length} impacted issues</Lozenge>
+                  <Lozenge>{shown.findings.affectedOwners.length} affected owners</Lozenge>
+                  <Text>Earliest projected release: {shown.findings.impliedReleaseDate ?? 'No date'}
+                    {shown.uncertainReleaseDate || data.partial || data.limited || shown.cycles.length ? ' (incomplete evidence)' : ''}</Text>
+                </Inline>
+                {shown.findings.affectedOwners.length ? <Text>Affected: {shown.findings.affectedOwners.map(({ name, ticketKeys }) => `${name} (${ticketKeys.join(', ')})`).join(' · ')}</Text> : null}
+                <Inline space="space.150" alignBlock="end" shouldWrap>
+                  <Stack space="space.050">
+                    <Label labelFor="sim-ticket">What-if slip (read-only)</Label>
+                    <Select inputId="sim-ticket" isClearable placeholder="Choose a non-Done ticket"
+                      options={live.items.filter((issue) => !issue.done).map((issue) => listOption(`${issue.key} · ${issue.summary}`, issue.key))}
+                      value={simKey ? listOption(`${simKey} · ${baseByKey.get(simKey)?.summary ?? ''}`, simKey) : null}
+                      onChange={(option) => setSimKey(option?.value ?? '')} />
+                  </Stack>
+                  <Stack space="space.050"><Label labelFor="sim-days">Days (0–60)</Label>
+                    <Textfield id="sim-days" type="number" min={0} max={60} value={simDays} onChange={(e) => setSimDays(e.target.value)} />
+                  </Stack>
+                  <Button isDisabled={!simKey} onClick={() => { setSimKey(''); setSimDays('3'); }}>Reset to live</Button>
+                </Inline>
+                {simKey && !validSlip ? <Text>Enter a whole number from 0 to 60.</Text> : null}
+                {sim ? <SectionMessage appearance="information" title={`Simulation: ${simKey} +${simDays} days`}>
+                  <Text>Jira has not changed. Live projected release: {live.findings.impliedReleaseDate ?? 'No date'}.</Text>
+                </SectionMessage> : null}
+                <Inline space="space.150" alignBlock="end" shouldWrap>
+                  <ButtonGroup>
+                    <Button isSelected={layout === 'graph'} onClick={() => { setLayout('graph'); setOffset(0); }}>Dependency graph</Button>
+                    <Button isSelected={layout === 'list'} onClick={() => { setLayout('list'); setOffset(0); }}>Accessible list</Button>
+                    <Button isSelected={hideNeutral} onClick={() => { setHideNeutral(!hideNeutral); setOffset(0); }}>Hide unaffected</Button>
+                  </ButtonGroup>
+                  {groups.length ? <Stack space="space.050"><Label labelFor="issue-group">Component or label</Label>
+                    <Select inputId="issue-group" isClearable
+                      options={groups.map((name) => listOption(name, name))}
+                      value={group ? listOption(group, group) : null}
+                      onChange={(option) => { setGroup(option?.value ?? ''); setOffset(0); }} />
+                  </Stack> : null}
+                </Inline>
+                {!data.nodes.length ? <Text>No visible issues in this selection.</Text>
+                  : !data.edges.length ? <Text>No dependencies recorded. Add a Blocks link in Jira to build a chain.</Text> : null}
+                {layout === 'graph' && data.edges.length ? (
+                  <Stack space="space.100">
+                    <Inline space="space.200" alignBlock="start" shouldWrap>
+                      {visibleLevels.map((level) => (
+                        <Stack key={level} space="space.100">
+                          <Heading as="h3">{level === 0 ? 'Upstream' : `→ Dependency step ${level}`}</Heading>
+                          {filtered.filter((issue) => issue.level === level).map(renderIssue)}
+                        </Stack>
+                      ))}
+                    </Inline>
+                    {levels.length > 4 ? <ButtonGroup>
+                      <Button isDisabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 4))}>Earlier steps</Button>
+                      <Button isDisabled={offset + 4 >= levels.length} onClick={() => setOffset(offset + 4)}>Later steps</Button>
+                    </ButtonGroup> : null}
+                  </Stack>
+                ) : (
+                  <Stack space="space.100">
+                    {filtered.slice(pageStart, pageStart + 30).map(renderIssue)}
+                    {filtered.length > 30 ? <ButtonGroup>
+                      <Button isDisabled={!pageStart} onClick={() => setOffset(pageStart - 30)}>Previous issues</Button>
+                      <Button isDisabled={pageStart + 30 >= filtered.length} onClick={() => setOffset(pageStart + 30)}>Next issues</Button>
+                    </ButtonGroup> : null}
+                  </Stack>
+                )}
+                {!filtered.length && data.nodes.length ? <Text>No issues match the current filters.</Text> : null}
+                {issueDetails ? <Box xcss={card}>
+                  <Stack space="space.100">
+                    <Heading as="h3">{issueDetails.key} · {issueDetails.summary}</Heading>
+                    <Text>{issueDetails.assignee} · {issueDetails.status} · Planned: {issueDetails.plannedDate ?? 'No date'} · Impacted: {issueDetails.impactedDate ?? 'No date'}</Text>
+                    <Text>Upstream blockers: {issueDetails.upstream.join(', ') || 'None'}</Text>
+                    <Text>Direct downstream issues: {issueDetails.downstream.join(', ') || 'None'}</Text>
+                    <Link href={`${data.siteUrl}/browse/${encodeURIComponent(issueDetails.key)}`} openNewTab>Open {issueDetails.key} in Jira</Link>
+                    <Button onClick={() => setDetail('')}>Close details</Button>
+                  </Stack>
+                </Box> : null}
+              </Stack>
+            ) : null}
+          </Stack>
+        </TabPanel>
+      </Tabs>
+    </Stack>
+  );
+}
+
+ForgeReconciler.render(<React.StrictMode><BlastRadius /></React.StrictMode>);

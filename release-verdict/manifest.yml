@@ -7,6 +7,13 @@ modules:
       render: native
       title: Release Verdict — Ghost Check
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:projectPage:
+    - key: release-verdict-project-page
+      resource: blast-radius
+      resolver:
+        function: resolver
+      render: native
+      title: Release Verdict
   rovo:agent:
     - key: past-mistake-agent
       name: Release Verdict Ghost
@@ -71,6 +78,8 @@ modules:
 resources:
   - key: main
     path: src/frontend/index.jsx
+  - key: blast-radius
+    path: src/frontend/blast-radius.jsx
 permissions:
   scopes:
     - read:jira-work
