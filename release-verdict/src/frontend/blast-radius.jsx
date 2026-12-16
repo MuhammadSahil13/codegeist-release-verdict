@@ -7,7 +7,12 @@ import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import { defaultVersion } from '../blast-radius/jira-data.mjs';
 
-const card = xcss({ padding: 'space.150', borderStyle: 'solid', borderWidth: 'border.width', borderColor: 'color.border', borderRadius: 'border.radius.100' });
+const cardBase = { padding: 'space.150', borderWidth: 'border.width', borderRadius: 'border.radius.100' };
+const card = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border' });
+const lateCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.danger' });
+const impactedCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.warning' });
+const simulatedCard = xcss({ ...cardBase, borderStyle: 'dashed', borderColor: 'color.border.information' });
+const byState = { late: lateCard, impacted: impactedCard, neutral: card };
 const states = { late: 'removed', impacted: 'moved', neutral: 'default' };
 const changeLabel = (item) => item.done ? 'Done'
   : item.state === 'late' ? item.simulated ? `Simulated +${item.simulated} days` : `${item.daysLate} days late`
@@ -17,7 +22,7 @@ const changeLabel = (item) => item.done ? 'Done'
 function IssueCard({ issue, baseline, critical, inspect, siteUrl }) {
   const changed = baseline && (baseline.state !== issue.state || baseline.impactedDate !== issue.impactedDate);
   return (
-    <Box xcss={card}>
+    <Box xcss={changed ? simulatedCard : byState[issue.state]}>
       <Stack space="space.075">
         <Link href={`${siteUrl}/browse/${encodeURIComponent(issue.key)}`} openNewTab>{issue.key} · {issue.summary}</Link>
         <Inline space="space.100" shouldWrap>
@@ -54,6 +59,7 @@ function BlastRadius() {
   const [hideNeutral, setHideNeutral] = useState(false);
   const [detail, setDetail] = useState('');
   const [offset, setOffset] = useState(0);
+  const [stepsPerView, setStepsPerView] = useState(4);
   const sequence = useRef(0);
 
   async function load(project, selected) {
@@ -115,7 +121,10 @@ function BlastRadius() {
   const filtered = (shown?.items ?? []).filter((issue) => (!group || issue.groups.includes(group))
     && (!hideNeutral || issue.state !== 'neutral'));
   const levels = [...new Set(filtered.map((issue) => issue.level))].sort((a, b) => a - b);
-  const visibleLevels = levels.slice(offset, offset + 4);
+  const visibleLevels = levels.slice(offset, offset + stepsPerView);
+  const affectedKeys = new Set(shown?.findings.blockedItems.map((issue) => issue.key) ?? []);
+  const affectedGroups = [...new Set((shown?.items ?? [])
+    .filter((issue) => affectedKeys.has(issue.key)).flatMap((issue) => issue.groups))].sort();
   const pageStart = Math.floor(offset / 30) * 30;
   const renderIssue = (issue) => (
     <IssueCard key={issue.key} issue={issue} baseline={sim ? baseByKey.get(issue.key) : null}
@@ -163,6 +172,7 @@ function BlastRadius() {
                     {shown.uncertainReleaseDate || data.partial || data.limited || shown.cycles.length ? ' (incomplete evidence)' : ''}</Text>
                 </Inline>
                 {shown.findings.affectedOwners.length ? <Text>Affected: {shown.findings.affectedOwners.map(({ name, ticketKeys }) => `${name} (${ticketKeys.join(', ')})`).join(' · ')}</Text> : null}
+                {affectedGroups.length ? <Text>Affected components or labels: {affectedGroups.join(', ')}</Text> : null}
                 <Inline space="space.150" alignBlock="end" shouldWrap>
                   <Stack space="space.050">
                     <Label labelFor="sim-ticket">What-if slip (read-only)</Label>
@@ -174,7 +184,13 @@ function BlastRadius() {
                   <Stack space="space.050"><Label labelFor="sim-days">Days (0–60)</Label>
                     <Textfield id="sim-days" type="number" min={0} max={60} value={simDays} onChange={(e) => setSimDays(e.target.value)} />
                   </Stack>
-                  <Button isDisabled={!simKey} onClick={() => { setSimKey(''); setSimDays('3'); }}>Reset to live</Button>
+                  <ButtonGroup>
+                    <Button isDisabled={!simKey || !validSlip || Number(simDays) === 0}
+                      onClick={() => setSimDays(String(Number(simDays) - 1))}>−1 day</Button>
+                    <Button isDisabled={!simKey || !validSlip || Number(simDays) === 60}
+                      onClick={() => setSimDays(String(Number(simDays) + 1))}>+1 day</Button>
+                    <Button isDisabled={!simKey} onClick={() => { setSimKey(''); setSimDays('3'); }}>Reset to live</Button>
+                  </ButtonGroup>
                 </Inline>
                 {simKey && !validSlip ? <Text>Enter a whole number from 0 to 60.</Text> : null}
                 {sim ? <SectionMessage appearance="information" title={`Simulation: ${simKey} +${simDays} days`}>
@@ -205,9 +221,11 @@ function BlastRadius() {
                         </Stack>
                       ))}
                     </Inline>
-                    {levels.length > 4 ? <ButtonGroup>
-                      <Button isDisabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 4))}>Earlier steps</Button>
-                      <Button isDisabled={offset + 4 >= levels.length} onClick={() => setOffset(offset + 4)}>Later steps</Button>
+                    {levels.length > 1 ? <ButtonGroup>
+                      <Button isDisabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 1))}>Earlier steps</Button>
+                      <Button isDisabled={offset + stepsPerView >= levels.length} onClick={() => setOffset(offset + 1)}>Later steps</Button>
+                      <Button isDisabled={stepsPerView <= 1} onClick={() => setStepsPerView(stepsPerView - 1)}>Zoom in</Button>
+                      <Button isDisabled={stepsPerView >= 6} onClick={() => setStepsPerView(stepsPerView + 1)}>Zoom out</Button>
                     </ButtonGroup> : null}
                   </Stack>
                 ) : (

@@ -51,9 +51,9 @@ the keyboard-friendly list link back to Jira.
   issues are searched as the viewer; inaccessible issue details are never
   turned into graph nodes.
 - Due dates are compared in the viewer's calendar. Unfinished overdue issues
-  are projected to at least today. Known Jira remaining estimates are rounded
-  up to whole calendar days; simulation adds 0–60 days to the selected
-  issue's projected finish. Unscheduled work, cycles, or incomplete data
+  are projected to at least today. The live loader uses due dates only (no
+  effort or story-point conversion). Simulation adds 0–60 days to the
+  selected issue's projected finish when it has a planned date. Unscheduled work, cycles, or incomplete data
   can make the projected release date uncertain.
 - Simulation runs in the browser and never writes to Jira. The reusable
   server function `getBlastRadiusFindings(selection)` in

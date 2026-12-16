@@ -34,8 +34,8 @@ export function normalizeIssue(issue, inRelease) {
     status: f.status?.name ?? 'Unknown',
     done: f.status?.statusCategory?.key === 'done',
     plannedDate: asDay(f.duedate) === null ? null : f.duedate,
-    remainingDays: Number.isFinite(f.timeestimate) && f.timeestimate > 0
-      ? Math.ceil(f.timeestimate / (24 * 60 * 60)) : 0,
+    // v1 uses due dates only; do not infer duration from story points or effort.
+    remainingDays: 0,
     groups: [...new Set([...(f.components ?? []).map((component) => component.name), ...(f.labels ?? [])].filter(Boolean))],
     inRelease,
   };
@@ -122,8 +122,7 @@ export function computeBlastRadius(input, simulation) {
     const delayedByDependency = due !== null && afterBlockers > due;
     const hasUndatedDependency = due === null && blockers.length > 0;
     const inherited = !node.done && (delayedByDependency || unknownRisk || hasUndatedDependency);
-    const finish = node.done ? null : Number.isFinite(projected) ? projected + simulated
-      : simulated > 0 ? now + simulated : null;
+    const finish = node.done || due === null ? null : projected + simulated;
     const hasDelay = !node.done && (daysLate > 0 || inherited || simulated > 0);
     const uncertainty = !node.done && (unknownRisk || (due === null && (blockers.length > 0 || simulated > 0)));
     const ownRoot = daysLate > 0 || simulated > 0;
@@ -152,7 +151,7 @@ export function computeBlastRadius(input, simulation) {
     const blocks = item.downstream.filter((key) => !done(key) && validEdge(item.key, key));
     if (!blocks.length) return [];
     return [{
-      key: item.key, summary: item.summary, assignee: item.assignee, daysLate: item.daysLate,
+      key: item.key, summary: item.summary, assignee: item.assignee === 'Unassigned' ? null : item.assignee, daysLate: item.daysLate,
       blocks, downstreamCount: walk(item.key, next, (from, to) => !done(to) && validEdge(from, to)).length,
     }];
   });
@@ -172,11 +171,11 @@ export function computeBlastRadius(input, simulation) {
     items, cycles,
     uncertainReleaseDate: candidates.some((item) => item.unknownRisk),
     findings: {
-      projectKey, fixVersion, computedAt,
+      projectKey, fixVersion: fixVersion ?? '', computedAt,
       riskLevel: activeBlockers.length ? 'high' : impacted.length ? 'medium' : 'low',
       activeBlockers,
       blockedItems: impacted.map(({ key, summary, assignee, plannedDate, impactedDate, blockedBy }) =>
-        ({ key, summary, assignee, plannedDate, impactedDate, blockedBy })),
+        ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, impactedDate, blockedBy })),
       affectedOwners: Array.from(owners.values()),
       impliedReleaseDate: date(knownDate),
       criticalChain: critical?.chain ?? [],

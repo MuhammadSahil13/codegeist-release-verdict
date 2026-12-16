@@ -86,6 +86,7 @@ test('T7: an undated, unassigned dependent is amber and not given a fake due dat
   assert.equal(node(r, 'APP-2').impactedDate, null);
   assert.ok(r.uncertainReleaseDate);
   assert.ok(r.findings.affectedOwners.some((owner) => owner.name === 'Unassigned'));
+  assert.equal(r.findings.blockedItems.find(({ key }) => key === 'APP-2').assignee, null);
 });
 
 const blocks = { outward: 'blocks', inward: 'is blocked by' };
@@ -143,4 +144,17 @@ test('unknown version or malformed project keys are rejected without an API call
   const request = () => assert.fail('Unexpected API call');
   await assert.rejects(readGraph(request, { projectKey: 'APP', versionId: '00', versions: [] }), /not available/);
   await assert.rejects(readGraph(request, { projectKey: 'APP" OR project is not empty' }), /valid Jira project/);
+});
+
+test('live normalization uses due dates only; simulations still shift the chain', async () => {
+  const dateIssue = (key, duedate, links = []) => ({ key, fields: {
+    summary: key, duedate, issuelinks: links, timeestimate: 172800,
+  } });
+  const graph = await readGraph(async () => ({ issues: [
+    dateIssue('APP-1', '2026-12-14', [outward('APP-2')]),
+    dateIssue('APP-2', '2026-12-16', [inward('APP-1')]),
+  ] }), { projectKey: 'APP', now: new Date('2026-12-16T12:00:00Z') });
+  assert.equal(node(computeBlastRadius(graph), 'APP-2').state, 'neutral');
+  assert.equal(node(computeBlastRadius(graph, { key: 'APP-1', days: 3 }), 'APP-2').impactedDate, '2026-12-19');
+  assert.equal(computeBlastRadius(graph).findings.fixVersion, '');
 });
