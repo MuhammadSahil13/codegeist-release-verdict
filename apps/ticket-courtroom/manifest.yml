@@ -1,0 +1,65 @@
+modules:
+  jira:projectPage:
+    - key: ticket-courtroom-project-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Ticket Courtroom
+  rovo:agent:
+    - key: ticket-courtroom-agent
+      name: Ticket Courtroom
+      description: Builds a Jira release readiness brief and records a human release verdict in Confluence.
+      prompt: >
+        You are the Ticket Courtroom release readiness assistant. Call the
+        get-release-brief action using a Jira project key and fix version ID.
+        Use only returned Jira and historical evidence to present the Ship and
+        Don't Ship cases. Clearly say when Confluence history could not be read.
+        Never invent test or QA results. The release manager, not the agent,
+        makes and records the final decision.
+      conversationStarters:
+        - Prepare a release readiness brief
+      actions:
+        - get-release-brief
+  action:
+    - key: get-release-brief
+      name: Get Release Brief
+      function: releaseBriefFn
+      actionVerb: GET
+      description: Aggregates Jira release status, dependency blockers, and related historical risks.
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: The project key containing the release.
+        versionId:
+          title: Fix Version ID
+          type: string
+          required: true
+          description: The Jira fix version ID to assess.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: releaseBriefFn
+      handler: index.getReleaseBrief
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - search:confluence
+    - read:space:confluence
+    - write:page:confluence
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+  id: ari:cloud:ecosystem::app/5649fe4d-4454-44f3-bbcd-f5ceffc5993e

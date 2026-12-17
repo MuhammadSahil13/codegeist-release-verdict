@@ -1,0 +1,30 @@
+import api, { route } from '@forge/api';
+import { computeBlastRadius } from './graph.mjs';
+import { readGraph, readVersions } from './jira-data.mjs';
+
+async function jira(action, params) {
+  const viewer = api.asUser();
+  const res = action === 'versions'
+    ? await viewer.requestJira(route`/rest/api/3/project/${params.projectKey}/version?startAt=${params.startAt}&maxResults=100`)
+    : await viewer.requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  if (!res.ok) throw new Error(`Jira could not load ${action === 'versions' ? 'project releases' : 'issues'} (HTTP ${res.status}). Check your access and retry.`);
+  return res.json();
+}
+
+export function listBlastRadiusVersions(projectKey) {
+  return readVersions(jira, projectKey);
+}
+
+export async function loadBlastRadius({ projectKey, versionId, siteUrl, timeZone }) {
+  const versions = versionId ? await listBlastRadiusVersions(projectKey) : [];
+  return readGraph(jira, { projectKey, versionId, versions, siteUrl, timeZone });
+}
+
+// Entry point for future server-side Courtroom and caller-authorized MCP integrations.
+export async function getBlastRadiusFindings(selection) {
+  return computeBlastRadius(await loadBlastRadius(selection)).findings;
+}
