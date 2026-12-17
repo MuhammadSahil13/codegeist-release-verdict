@@ -1,0 +1,33 @@
+const RISK_TERMS = [
+  'rollback', 'rolled back', 'revert', 'reverted', 'incident', 'postmortem',
+  'post-mortem', 'outage', 'double', 'charge', 'charged', 'duplicate',
+  'regression', 'hotfix', 'broken', 'failure', 'failed', 'crash', 'crashed',
+  'security', 'leak', 'timeout', 'corrupt', 'verdict', 'delay', 'delayed',
+  'blocked', 'bug', 'defect', 'sev1', 'sev2', 'p0', 'p1',
+];
+
+export function analyzeMatch(candidateText, keywords) {
+  const lower = (candidateText || '').toLowerCase();
+  const matchedKeywords = keywords.filter((keyword) => lower.includes(keyword));
+  const matchedRisks = RISK_TERMS.filter((term) => lower.includes(term));
+  const score = matchedKeywords.length * 2 + matchedRisks.length * 3;
+  const sentences = (candidateText || '')
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence.length > 12);
+
+  let bestSnippet = sentences[0] || (candidateText || '').slice(0, 180);
+  let bestSentenceScore = -1;
+  for (const sentence of sentences) {
+    const lowerSentence = sentence.toLowerCase();
+    const sentenceScore = matchedRisks.filter((risk) => lowerSentence.includes(risk)).length * 3
+      + matchedKeywords.filter((keyword) => lowerSentence.includes(keyword)).length * 2;
+    if (sentenceScore > bestSentenceScore) {
+      bestSentenceScore = sentenceScore;
+      bestSnippet = sentence;
+    }
+  }
+
+  if (bestSnippet.length > 220) bestSnippet = `${bestSnippet.slice(0, 217)}...`;
+  return { matchedKeywords, matchedRisks, score, snippet: bestSnippet };
+}

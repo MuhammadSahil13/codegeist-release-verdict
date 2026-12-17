@@ -14,44 +14,13 @@ import ForgeReconciler, {
   Spinner,
   Stack,
   Text,
+  Textfield,
   xcss,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import { defaultVersion } from '../blast-radius/jira-data.mjs';
 import { BlastRadiusPanel } from './blast-radius';
-
-const cardStyle = xcss({
-  backgroundColor: 'elevation.surface',
-  borderColor: 'color.border',
-  borderStyle: 'solid',
-  borderWidth: 'border.width',
-  borderRadius: 'radius.small',
-  padding: 'space.200',
-  minWidth: '240px',
-  width: '48%',
-  ':hover': {
-    backgroundColor: 'elevation.surface.hovered',
-    borderColor: 'color.border.focused',
-  },
-  ':active': {
-    backgroundColor: 'elevation.surface.pressed',
-  },
-});
-
-const selectedCardStyle = xcss({
-  backgroundColor: 'color.background.selected',
-  borderColor: 'color.border.focused',
-  borderStyle: 'solid',
-  borderWidth: 'border.width',
-  borderRadius: 'radius.small',
-  padding: 'space.200',
-  minWidth: '240px',
-  width: '48%',
-  ':hover': {
-    backgroundColor: 'elevation.surface.hovered',
-  },
-});
 
 const panelStyle = xcss({
   backgroundColor: 'elevation.surface',
@@ -60,6 +29,17 @@ const panelStyle = xcss({
   borderWidth: 'border.width',
   borderRadius: 'radius.small',
   padding: 'space.200',
+});
+
+const storyIconStyle = xcss({
+  backgroundColor: 'elevation.surface.sunken',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'radius.full',
+  padding: 'space.100',
+  width: '48px',
+  height: '48px',
 });
 
 const moduleCards = [
@@ -134,24 +114,6 @@ function verdictStatus(verdict, loading, doneCount, releaseCount) {
   if (verdict?.status === 'unavailable') return `${doneCount}/${releaseCount} Done · Confluence unavailable`;
   if (verdict?.status === 'no-release') return `${doneCount}/${releaseCount} Done · select a release`;
   return `${doneCount}/${releaseCount} Done · verdict pending`;
-}
-
-function ModuleCard({ card, status, active, onOpen }) {
-  return (
-    <Pressable
-      xcss={active ? selectedCardStyle : cardStyle}
-      onClick={onOpen}
-    >
-      <Stack space="space.100" alignInline="start">
-        <Icon glyph={card.glyph} label={`${card.title} icon`} size="medium" />
-        <Stack space="space.050" alignInline="start">
-          <Heading as="h3" size="small">{card.title}</Heading>
-          <Text color="color.text.subtle">{card.name}</Text>
-          <Text>{status}</Text>
-        </Stack>
-      </Stack>
-    </Pressable>
-  );
 }
 
 function HistoricalRiskPanel({ contract, loading, siteUrl }) {
@@ -242,88 +204,289 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
   );
 }
 
-function CourtroomPanel({ blast, doneCount, releaseCount, verdict, siteUrl }) {
-  const blockers = blast?.findings.activeBlockers || [];
-  const delayed = blast?.findings.blockedItems || [];
-  const highRiskScans = (blast?.historicalRisk?.scans || [])
-    .filter((scan) => scan.riskLevel === 'HIGH');
-  const cases = blast?.findings;
+function CourtroomPanel({
+  projectKey,
+  versionId,
+  blast,
+  doneCount,
+  releaseCount,
+  verdict,
+  siteUrl,
+}) {
+  const [snapshot, setSnapshot] = useState(null);
+  const [spaces, setSpaces] = useState([]);
+  const [spaceKey, setSpaceKey] = useState('');
+  const [decision, setDecision] = useState('Delay Release');
+  const [targetDate, setTargetDate] = useState('');
+  const [rationale, setRationale] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [savedPage, setSavedPage] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    setSnapshot(null);
+    Promise.all([
+      invoke('loadCourtroomSnapshot', {
+        projectKey,
+        versionId,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+      invoke('listCourtroomSpaces').catch((spaceError) => ({
+        error: spaceError?.message || 'Could not load Confluence spaces.',
+      })),
+    ]).then(([evidence, availableSpaces]) => {
+      if (!active) return;
+      if (evidence?.error) throw new Error(evidence.error);
+      setSnapshot(evidence);
+      if (availableSpaces?.error) {
+        setError(availableSpaces.error);
+        setSpaces([]);
+      } else {
+        setSpaces(availableSpaces);
+        setSpaceKey((current) => current || availableSpaces[0]?.key || '');
+      }
+    }).catch((loadError) => {
+      if (active) setError(loadError?.message || 'Could not load Courtroom data.');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [projectKey, versionId]);
+
+  const submitVerdict = async () => {
+    setSaving(true);
+    setError('');
+    setSavedPage(null);
+    try {
+      const result = await invoke('saveCourtroomVerdict', {
+        projectKey,
+        versionId,
+        verdict: decision,
+        targetDate,
+        rationale,
+        spaceKey,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+      if (result?.error) throw new Error(result.error);
+      setSavedPage(result);
+    } catch (saveError) {
+      setError(saveError?.message || 'Could not save the Confluence verdict.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const shipCase = snapshot?.cases?.shipCase || [];
+  const dontShipCase = snapshot?.cases?.dontShipCase || [];
+  const historicalFindings = [
+    ...(snapshot?.history?.jiraFindings || []),
+    ...(snapshot?.history?.confluenceFindings || []),
+  ];
 
   return (
     <Stack space="space.150">
-      <SectionMessage
-        appearance={verdict.status === 'saved' ? 'success' : verdict.status === 'unavailable' ? 'warning' : 'information'}
-        title={verdict.status === 'saved' ? 'Saved release verdict found' : verdict.status === 'pending' ? 'Verdict pending' : 'Verdict status'}
-      >
-        {verdict.status === 'saved' && verdict.url
-          ? <Link href={verdict.url} openNewTab>{verdict.title}</Link>
-          : <Text>{verdict.message || `${doneCount} of ${releaseCount} selected Jira issues are Done.`}</Text>}
-      </SectionMessage>
-      {cases ? (
-        <Inline space="space.150" shouldWrap>
-          <Box xcss={panelStyle}>
-            <Stack space="space.100">
-              <Heading as="h3">Ship case</Heading>
-              <Text>{doneCount} of {releaseCount} selected issues are Done.</Text>
-              <Text>
-                {blockers.length
-                  ? `${blockers.length} overdue blocker(s) affect this release.`
-                  : 'No overdue dependency blockers were found in the live Jira snapshot.'}
-              </Text>
-              <Text>
-                {highRiskScans.length
-                  ? `${highRiskScans.length} release issue(s) have high historical risk.`
-                  : 'No high historical risk was returned for the scanned release issues.'}
-              </Text>
-              <Text>Automated test and QA results are not available to this dashboard.</Text>
-            </Stack>
-          </Box>
-          <Box xcss={panelStyle}>
-            <Stack space="space.100">
-              <Heading as="h3">Delay case</Heading>
-              {blockers.length
-                ? blockers.slice(0, 5).map((blocker) => (
-                  <Text key={blocker.key}>
-                    {blocker.key} is {blocker.daysLate} day(s) late and blocks {blocker.blocks.join(', ')}.
-                  </Text>
-                ))
-                : <Text>No overdue dependency blockers were found.</Text>}
-              {delayed.length
-                ? <Text>{delayed.length} issue(s) have dependency impact or unresolved blocker dates.</Text>
-                : null}
-              {highRiskScans.map((scan) => (
-                <Text key={scan.issueKey}>
-                  Historical risk: {scan.issueKey} — {scan.headline}
-                </Text>
-              ))}
-            </Stack>
-          </Box>
-        </Inline>
-      ) : <Text>Live Jira data is still loading.</Text>}
-      {verdict.status === 'unavailable' ? (
-        <SectionMessage appearance="warning" title="Confluence verdict lookup incomplete">
-          <Text>{verdict.message || 'Confluence did not return a verdict search result.'}</Text>
+      {verdict.status === 'saved' && verdict.url ? (
+        <SectionMessage appearance="information" title="Latest saved release verdict">
+          <Link href={verdict.url} openNewTab>{verdict.title}</Link>
         </SectionMessage>
       ) : null}
-      {verdict.lastModified ? (
-        <Text>Latest verdict updated {new Date(verdict.lastModified).toLocaleString()}.</Text>
+      {loading ? (
+        <Inline space="space.100" alignBlock="center">
+          <Spinner size="small" />
+          <Text>Gathering live Jira and historical evidence...</Text>
+        </Inline>
       ) : null}
-      {siteUrl ? <Text>Verdicts are searched in the connected Confluence site.</Text> : null}
+      {error ? (
+        <SectionMessage appearance="error" title="Courtroom could not complete this action">
+          <Text>{error}</Text>
+        </SectionMessage>
+      ) : null}
+      {snapshot ? (
+        <>
+          <Inline space="space.150" shouldWrap>
+            <Box xcss={panelStyle}>
+              <Stack space="space.100">
+                <Heading size="small">Ship case</Heading>
+                {shipCase.map((item, index) => <Text key={`ship-${index}`}>{item}</Text>)}
+              </Stack>
+            </Box>
+            <Box xcss={panelStyle}>
+              <Stack space="space.100">
+                <Heading size="small">Don&apos;t ship case</Heading>
+                {dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)}
+              </Stack>
+            </Box>
+          </Inline>
+          <Box xcss={panelStyle}>
+            <Stack space="space.100">
+              <Heading size="small">Historical evidence</Heading>
+              {historicalFindings.length ? historicalFindings.map((finding) => (
+                <Inline key={`${finding.source}-${finding.id}`} space="space.100" shouldWrap>
+                  {finding.url
+                    ? <Link href={finding.url} openNewTab>{finding.title}</Link>
+                    : <Text>{finding.title}</Text>}
+                  <Lozenge appearance={riskAppearance(finding.severity)}>{finding.severity}</Lozenge>
+                  <Text>{finding.snippet}</Text>
+                </Inline>
+              )) : <Text>No matching historical evidence was returned.</Text>}
+            </Stack>
+          </Box>
+          <Box xcss={panelStyle}>
+            <Stack space="space.150">
+              <Heading size="small">Record the release decision</Heading>
+              <Select
+                inputId="courtroom-decision"
+                options={[
+                  listOption('Approve Release', 'Approve Release'),
+                  listOption('Delay Release', 'Delay Release'),
+                  listOption('Ship with Conditions', 'Ship with Conditions'),
+                ]}
+                value={listOption(decision, decision)}
+                onChange={(option) => setDecision(option?.value || 'Delay Release')}
+              />
+              <Select
+                inputId="courtroom-space"
+                options={spaces.map((space) => listOption(`${space.name} (${space.key})`, space.key))}
+                value={spaces.find((space) => space.key === spaceKey)
+                  ? listOption(`${spaces.find((space) => space.key === spaceKey).name} (${spaceKey})`, spaceKey)
+                  : null}
+                onChange={(option) => setSpaceKey(option?.value || '')}
+              />
+              <Textfield
+                label="Target date or shipping conditions"
+                value={targetDate}
+                onChange={(event) => setTargetDate(event.target.value)}
+                placeholder="For example, Delay to Monday"
+              />
+              <Textfield
+                label="Rationale"
+                value={rationale}
+                onChange={(event) => setRationale(event.target.value)}
+                placeholder="Explain the decision and required mitigations"
+              />
+              <Button
+                appearance="primary"
+                isDisabled={saving || loading || !spaceKey || !rationale.trim()}
+                onClick={submitVerdict}
+              >
+                {saving ? 'Saving verdict...' : 'Save verdict to Confluence'}
+              </Button>
+            </Stack>
+          </Box>
+        </>
+      ) : !loading && !error ? (
+        <Text>{doneCount} of {releaseCount} selected Jira issues are Done. Refresh evidence to continue.</Text>
+      ) : null}
+      {savedPage ? (
+        <SectionMessage appearance="success" title="Verdict saved to Confluence">
+          {savedPage.pageUrl
+            ? <Link href={savedPage.pageUrl} openNewTab>{savedPage.title}</Link>
+            : <Text>{savedPage.title}</Text>}
+        </SectionMessage>
+      ) : null}
+      {blast?.findings ? (
+        <Text>Current release risk: {blast.findings.riskLevel}. Evidence is rebuilt when saving.</Text>
+      ) : null}
+      {siteUrl ? <Text>Verdict pages are created in the selected accessible Confluence space.</Text> : null}
     </Stack>
   );
 }
 
-function JudgeToolsPanel({ graph, doneCount, releaseCount }) {
+function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount }) {
+  const [spaces, setSpaces] = useState([]);
+  const [spaceKey, setSpaceKey] = useState('');
+  const [loadingSpaces, setLoadingSpaces] = useState(true);
+  const [seeding, setSeeding] = useState(false);
+  const [seedError, setSeedError] = useState('');
+  const [seedResult, setSeedResult] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    invoke('listCourtroomSpaces').then((result) => {
+      if (!active) return;
+      if (result?.error) throw new Error(result.error);
+      setSpaces(result);
+      setSpaceKey(result[0]?.key || '');
+    }).catch((error) => {
+      if (active) setSeedError(error?.message || 'Could not load Confluence spaces.');
+    }).finally(() => {
+      if (active) setLoadingSpaces(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const seedScenario = async () => {
+    setSeeding(true);
+    setSeedError('');
+    setSeedResult(null);
+    try {
+      const result = await invoke('seedShoppingScenario', { projectKey, spaceKey });
+      if (result?.error) throw new Error(result.error);
+      setSeedResult(result);
+    } catch (error) {
+      setSeedError(error?.message || 'Could not seed the Shopping App scenario.');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
   return (
     <Stack space="space.150">
-      <SectionMessage appearance="information" title="Judge tools are not configured in this app yet">
+      <SectionMessage appearance="warning" title="Demo data is created only when you choose to seed">
         <Text>
-          The integrated app has no MCP endpoint or sample-data seeder configured. No Jira data
-          was changed. The live selection contains {releaseCount} issue(s), {doneCount} Done.
+          This creates any missing sample Jira issues and Confluence pages in the selected
+          development project and space. Existing marked sample records are reused.
+        </Text>
+      </SectionMessage>
+      <Stack space="space.100">
+        <Heading size="small">Judge seeder</Heading>
+        <Text>Shopping App v2.0: 20 linked Jira issues and three incident/launch pages.</Text>
+        <Select
+          inputId="seeder-space"
+          isDisabled={loadingSpaces || !spaces.length}
+          options={spaces.map((space) => listOption(`${space.name} (${space.key})`, space.key))}
+          value={spaces.find((space) => space.key === spaceKey)
+            ? listOption(`${spaces.find((space) => space.key === spaceKey).name} (${spaceKey})`, spaceKey)
+            : null}
+          onChange={(option) => setSpaceKey(option?.value || '')}
+        />
+        <Button
+          appearance="primary"
+          isDisabled={loadingSpaces || seeding || !spaceKey || !projectKey}
+          onClick={seedScenario}
+        >
+          {seeding ? 'Creating sample scenario...' : 'Seed Sample Scenario (Shopping App v2.0)'}
+        </Button>
+      </Stack>
+      {seedError ? (
+        <SectionMessage appearance="error" title="Seeder could not complete">
+          <Text>{seedError}</Text>
+        </SectionMessage>
+      ) : null}
+      {seedResult ? (
+        <SectionMessage appearance="success" title="Shopping App sample scenario is ready">
+          <Text>
+            Created {seedResult.createdIssues} Jira issues and {seedResult.createdPages} Confluence
+            pages; reused {seedResult.existingIssues} existing marked issues.
+          </Text>
+        </SectionMessage>
+      ) : null}
+      <SectionMessage appearance="information" title="Read-only MCP release tools">
+        <Text>
+          Rovo MCP exposes check_release_readiness and get_historical_risks. Third-party MCP access
+          must be enabled per app installation in Atlassian Administration before clients can connect.
         </Text>
       </SectionMessage>
       {graph?.computedAt ? (
-        <Text>Live Jira snapshot: {new Date(graph.computedAt).toLocaleString()}.</Text>
+        <Text>
+          Live Jira snapshot: {new Date(graph.computedAt).toLocaleString()}.
+          Current selection: {releaseCount} issue(s), {doneCount} Done.
+          {siteUrl ? ` Site: ${siteUrl}` : ''}
+        </Text>
       ) : null}
     </Stack>
   );
@@ -378,21 +541,19 @@ function Dashboard() {
         .filter((issue) => issue.inRelease)
         .map((issue) => issue.key);
       setHistoryLoading(true);
-      setVerdictLoading(Boolean(currentGraph.fixVersion));
+      setVerdictLoading(true);
       const historyRequest = invoke('getReleaseHistoricalRisk', { issueKeys })
         .catch((requestError) => unavailableRisk(requestError?.message || 'HistoricalRisk request failed.'));
-      const verdictRequest = currentGraph.fixVersion
-        ? invoke('getSavedReleaseVerdict', {
-          projectKey: key,
-          fixVersion: currentGraph.fixVersion,
-        }).catch((requestError) => ({
-          status: 'unavailable',
-          message: requestError?.message || 'Confluence verdict lookup failed.',
-          title: '',
-          url: '',
-          lastModified: null,
-        }))
-        : Promise.resolve({ status: 'no-release', title: '', url: '', lastModified: null });
+      const verdictRequest = invoke('getSavedReleaseVerdict', {
+        projectKey: key,
+        fixVersion: currentGraph.fixVersion || '',
+      }).catch((requestError) => ({
+        status: 'unavailable',
+        message: requestError?.message || 'Confluence verdict lookup failed.',
+        title: '',
+        url: '',
+        lastModified: null,
+      }));
       const [historyResult, verdictResult] = await Promise.all([historyRequest, verdictRequest]);
       if (requestId !== requestSequence.current) return;
       setHistoricalRisk(historyResult);
@@ -443,6 +604,100 @@ function Dashboard() {
   const refreshedAt = formatRefreshTime(graph?.computedAt);
   const siteUrl = graph?.siteUrl || '';
 
+  const ghostFindingsBySource = new Map();
+  (historicalRisk?.scans || []).forEach((scan) => {
+    (scan.findings || []).forEach((finding) => {
+      const sourceKey = `${finding.source}:${finding.id}`;
+      if (!ghostFindingsBySource.has(sourceKey)) {
+        ghostFindingsBySource.set(sourceKey, { ...finding, issueKey: scan.issueKey });
+      }
+    });
+  });
+  const ghostFindings = [...ghostFindingsBySource.values()];
+  const feedItems = [
+    ...(blast?.findings.activeBlockers || []).map((blocker) => ({
+      id: `blocker-${blocker.key}`,
+      module: 'butterfly',
+      priority: 3,
+      title: `Overdue blocker: ${blocker.key}`,
+      detail: `${blocker.summary} is ${blocker.daysLate} day(s) late and blocks ${blocker.blocks.join(', ')}.`,
+      issueKey: blocker.key,
+    })),
+    ...ghostFindings
+      .filter((finding) => finding.severity === 'HIGH' || finding.severity === 'MEDIUM')
+      .map((finding) => ({
+        id: `ghost-${finding.issueKey}-${finding.id}`,
+        module: 'ghost',
+        priority: finding.severity === 'HIGH' ? 3 : 2,
+        title: `Historical ${finding.severity.toLowerCase()} risk: ${finding.title}`,
+        detail: `${finding.issueKey}: ${finding.snippet}`,
+        issueKey: finding.issueKey,
+      })),
+    ...(verdict.status === 'saved' ? [{
+      id: `verdict-${verdict.title}`,
+      module: 'courtroom',
+      priority: 1,
+      title: 'Recent release verdict',
+      detail: verdict.title,
+      issueKey: '',
+    }] : verdict.status === 'pending' ? [{
+      id: 'verdict-pending',
+      module: 'courtroom',
+      priority: 2,
+      title: 'Courtroom verdict pending',
+      detail: 'No saved Confluence verdict was found for this project and release selection.',
+      issueKey: '',
+    }] : verdict.status === 'unavailable' ? [{
+      id: 'verdict-unavailable',
+      module: 'courtroom',
+      priority: 2,
+      title: 'Courtroom verdict lookup unavailable',
+      detail: verdict.message || 'Confluence did not return a verdict search result.',
+      issueKey: '',
+    }] : []),
+  ].sort((left, right) => right.priority - left.priority || left.title.localeCompare(right.title));
+  const [searchText, setSearchText] = useState('');
+  const normalizedSearch = searchText.trim().toLowerCase();
+  const searchResults = normalizedSearch
+    ? [
+      ...(graph?.nodes || [])
+        .filter((issue) => `${issue.key} ${issue.summary}`.toLowerCase().includes(normalizedSearch))
+        .map((issue) => ({
+          id: `ticket-${issue.key}`,
+          title: `${issue.key}: ${issue.summary}`,
+          detail: `${issue.status}${issue.inRelease ? ' · Selected release' : ''}`,
+          module: 'butterfly',
+        })),
+      ...ghostFindings
+        .filter((finding) => `${finding.title} ${finding.snippet} ${finding.issueKey}`.toLowerCase().includes(normalizedSearch))
+        .map((finding) => ({
+          id: `risk-${finding.issueKey}-${finding.id}`,
+          title: finding.title,
+          detail: `${finding.issueKey} · ${finding.severity} historical risk`,
+          module: 'ghost',
+        })),
+      ...versions
+        .filter((version) => version.name.toLowerCase().includes(normalizedSearch))
+        .map((version) => ({
+          id: `release-${version.id}`,
+          title: version.name,
+          detail: 'Jira release',
+          module: 'butterfly',
+        })),
+    ].slice(0, 8)
+    : [];
+  const storyRisk = {
+    butterfly: blast?.findings.activeBlockers.length
+      ? 'HIGH'
+      : blast?.findings.blockedItems.length ? 'MEDIUM' : 'LOW',
+    ghost: historicalRisk?.highestRisk?.riskLevel || (historyLoading ? 'UNKNOWN' : 'LOW'),
+    courtroom: verdict.status === 'pending'
+      ? 'MEDIUM'
+      : verdict.status === 'unavailable' ? 'UNKNOWN' : 'LOW',
+    'judge-tools': 'UNKNOWN',
+  };
+  const alertCount = feedItems.filter((item) => item.priority >= 2).length;
+
   const statuses = {
     butterfly: loading
       ? 'Loading live Jira data...'
@@ -452,7 +707,7 @@ function Dashboard() {
     ghost: historicalStatus(historicalRisk, historyLoading),
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),
     'judge-tools': graph
-      ? `${releaseCount} live release issues · MCP/Seeder not configured`
+      ? `${releaseCount} live issues - seeder ready - 2 MCP tools`
       : 'Waiting for live Jira data',
   };
 
@@ -462,21 +717,35 @@ function Dashboard() {
 
   return (
     <Stack space="space.200">
-      <Inline space="space.150" alignBlock="center" shouldWrap>
-        <Stack space="space.050">
-          <Text>Project {projectKey || '—'} · Selected release: {selectedVersion}</Text>
-        </Stack>
+      <Inline space="space.150" alignBlock="center" spread="space-between" shouldWrap>
         <Inline space="space.100" alignBlock="center">
+          <Icon glyph="release" label="Release Verdict" size="medium" />
+          <Stack space="space.050">
+            <Text>Project {projectKey || '—'} · {selectedVersion}</Text>
+          </Stack>
+        </Inline>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
           <Lozenge appearance={error ? 'removed' : loading ? 'inprogress' : 'success'}>
             {error ? 'LIVE DATA UNAVAILABLE' : loading ? 'LOADING LIVE DATA' : 'LIVE JIRA DATA'}
           </Lozenge>
-          <Button appearance="subtle" isDisabled={loading || !projectKey} onClick={refresh}>
-            Refresh
+          <Button
+            appearance="subtle"
+            isDisabled={!alertCount}
+            onClick={() => setActivePanel(feedItems[0]?.module || 'courtroom')}
+          >
+            Alerts {alertCount}
           </Button>
+          <Icon glyph="person" label="Current Jira user" size="medium" />
         </Inline>
       </Inline>
 
-      <Inline space="space.150" alignBlock="end" shouldWrap>
+      <Inline space="space.100" alignBlock="end" shouldWrap>
+        <Textfield
+          label="Search tickets, releases, and risks"
+          value={searchText}
+          onChange={(event) => setSearchText(event.target.value)}
+          placeholder="Search Jira and history"
+        />
         <Stack space="space.050">
           <Label labelFor="dashboard-release">Release</Label>
           <Select
@@ -490,6 +759,95 @@ function Dashboard() {
             onChange={(option) => loadProject(projectKey, option?.value ?? '')}
           />
         </Stack>
+        <Button appearance="subtle" isDisabled={loading || !projectKey} onClick={refresh}>
+          Refresh
+        </Button>
+      </Inline>
+
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        {moduleCards.map((card) => (
+          <Pressable key={`story-${card.id}`} onClick={() => setActivePanel(card.id)}>
+            <Stack space="space.050" alignInline="center">
+              <Box xcss={storyIconStyle}>
+                <Icon glyph={card.glyph} label={`${card.title} module`} size="medium" />
+              </Box>
+              <Heading size="xsmall">{card.title}</Heading>
+              <Text color="color.text.subtle">{card.name}</Text>
+              <Lozenge appearance={riskAppearance(storyRisk[card.id])}>
+                {storyRisk[card.id]}
+              </Lozenge>
+              <Text>{statuses[card.id]}</Text>
+            </Stack>
+          </Pressable>
+        ))}
+      </Inline>
+
+      <Inline space="space.100" shouldWrap>
+        {[
+          ['home', 'Home'],
+          ['butterfly', 'Blast'],
+          ['ghost', 'Ghost'],
+          ['courtroom', 'Court'],
+          ['judge-tools', 'Tools'],
+        ].map(([key, label]) => (
+          <Button
+            key={`nav-${key}`}
+            appearance={activePanel === key ? 'primary' : 'subtle'}
+            onClick={() => setActivePanel(key === 'home' ? '' : key)}
+          >
+            {label}
+          </Button>
+        ))}
+      </Inline>
+
+      {normalizedSearch ? (
+        <Stack space="space.100">
+          <Heading size="small">Search results</Heading>
+          {searchResults.length ? searchResults.map((item) => (
+            <Pressable key={item.id} onClick={() => setActivePanel(item.module)}>
+              <Box xcss={panelStyle}>
+                <Stack space="space.050">
+                  <Text>{item.title}</Text>
+                  <Text color="color.text.subtle">{item.detail}</Text>
+                </Stack>
+              </Box>
+            </Pressable>
+          )) : <Text>No matching tickets, releases, or risks in the loaded live data.</Text>}
+        </Stack>
+      ) : null}
+
+      {!activePanel && !normalizedSearch ? (
+        <Stack space="space.150">
+          <Heading size="medium">Release feed</Heading>
+          {feedItems.length ? feedItems.map((item) => (
+            <Pressable key={item.id} onClick={() => setActivePanel(item.module)}>
+              <Box xcss={panelStyle}>
+                <Stack space="space.100">
+                  <Inline space="space.100" alignBlock="center" shouldWrap>
+                    <Lozenge appearance={item.priority === 3 ? 'removed' : item.priority === 2 ? 'warning' : 'success'}>
+                      {item.priority === 3 ? 'CRITICAL' : item.priority === 2 ? 'REVIEW' : 'RECENT'}
+                    </Lozenge>
+                    <Heading size="small">{item.title}</Heading>
+                  </Inline>
+                  <Text>{item.detail}</Text>
+                  {item.module === 'ghost'
+                    ? <Text>Open Ghost to inspect the linked source and mitigation details.</Text>
+                    : null}
+                </Stack>
+              </Box>
+            </Pressable>
+          )) : (
+            <SectionMessage appearance="information" title="No release alerts in the current live data">
+              <Text>
+                No overdue blockers, medium/high historical findings, or pending verdicts were
+                returned for this project selection.
+              </Text>
+            </SectionMessage>
+          )}
+        </Stack>
+      ) : null}
+
+      <Inline space="space.150" alignBlock="center" shouldWrap>
         <Text>
           {loading
             ? 'Reading Jira issues...'
@@ -512,25 +870,13 @@ function Dashboard() {
         </Inline>
       ) : null}
 
-      <Inline space="space.150" shouldWrap>
-        {moduleCards.map((card) => (
-          <ModuleCard
-            key={card.id}
-            card={card}
-            status={statuses[card.id]}
-            active={activePanel === card.id}
-            onOpen={() => setActivePanel(card.id)}
-          />
-        ))}
-      </Inline>
-
       {activePanel ? (
         <Stack space="space.150">
           <Inline space="space.100" alignBlock="center" spread="space-between">
-            <Heading as="h2">
+            <Heading size="medium">
               {moduleCards.find((card) => card.id === activePanel)?.title}
             </Heading>
-            <Button appearance="subtle" onClick={() => setActivePanel('')}>Back to dashboard</Button>
+            <Button appearance="subtle" onClick={() => setActivePanel('')}>Back to home</Button>
           </Inline>
 
           {activePanel === 'butterfly' ? (
@@ -547,6 +893,8 @@ function Dashboard() {
           ) : null}
           {activePanel === 'courtroom' ? (
             <CourtroomPanel
+              projectKey={projectKey}
+              versionId={versionId}
               blast={blast ? { ...blast, historicalRisk } : null}
               doneCount={doneCount}
               releaseCount={releaseCount}
@@ -555,7 +903,13 @@ function Dashboard() {
             />
           ) : null}
           {activePanel === 'judge-tools' ? (
-            <JudgeToolsPanel graph={graph} doneCount={doneCount} releaseCount={releaseCount} />
+            <JudgeToolsPanel
+              graph={graph}
+              projectKey={projectKey}
+              siteUrl={siteUrl}
+              doneCount={doneCount}
+              releaseCount={releaseCount}
+            />
           ) : null}
         </Stack>
       ) : null}

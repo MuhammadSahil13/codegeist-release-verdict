@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { analyzeMatch } from './ghost-matching.mjs';
 
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'your', 'have',
@@ -8,14 +9,6 @@ const STOP_WORDS = new Set([
   'add', 'update', 'create', 'make', 'fix', 'new', 'use', 'using', 'work',
   'task', 'story', 'ticket', 'issue', 'feature', 'page', 'app', 'user', 'users',
 ]);
-
-const RISK_TERMS = [
-  'rollback', 'rolled back', 'revert', 'reverted', 'incident', 'postmortem',
-  'post-mortem', 'outage', 'double', 'charge', 'charged', 'duplicate',
-  'regression', 'hotfix', 'broken', 'failure', 'failed', 'crash', 'crashed',
-  'security', 'leak', 'timeout', 'corrupt', 'verdict', 'delay', 'delayed',
-  'blocked', 'bug', 'defect', 'sev1', 'sev2', 'p0', 'p1',
-];
 
 /**
  * Recursively extracts plain text from Jira Atlassian Document Format (ADF).
@@ -69,44 +62,6 @@ export function extractKeywords(summary, descriptionText, labels = [], component
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8)
     .map(([word]) => word);
-}
-
-/**
- * Finds matched keywords and risk signals inside candidate text, plus a readable snippet.
- */
-function analyzeMatch(candidateText, keywords) {
-  const lower = (candidateText || '').toLowerCase();
-  const matchedKeywords = keywords.filter((kw) => lower.includes(kw));
-  const matchedRisks = RISK_TERMS.filter((term) => lower.includes(term));
-
-  // Score: domain overlap + risk signal boost
-  const score = matchedKeywords.length * 2 + matchedRisks.length * 3;
-
-  // Pick the most informative sentence for the snippet
-  const sentences = (candidateText || '')
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 12);
-
-  let bestSnippet = sentences[0] || (candidateText || '').slice(0, 180);
-  let bestSentenceScore = -1;
-
-  for (const sentence of sentences) {
-    const sLower = sentence.toLowerCase();
-    const sScore =
-      matchedRisks.filter((r) => sLower.includes(r)).length * 3 +
-      matchedKeywords.filter((k) => sLower.includes(k)).length * 2;
-    if (sScore > bestSentenceScore) {
-      bestSentenceScore = sScore;
-      bestSnippet = sentence;
-    }
-  }
-
-  if (bestSnippet.length > 220) {
-    bestSnippet = `${bestSnippet.slice(0, 217)}...`;
-  }
-
-  return { matchedKeywords, matchedRisks, score, snippet: bestSnippet };
 }
 
 /**
@@ -231,7 +186,7 @@ async function searchPastJiraIssues(projectKey, currentIssueKey, keywords, siteU
 /**
  * Searches Confluence pages (incident reports, postmortems, and prior Release Verdict pages).
  */
-async function searchConfluencePages(keywords, siteUrl) {
+async function searchConfluencePages(keywords, siteUrl, issueKey) {
   if (keywords.length === 0) {
     return { findings: [], status: 'ok' };
   }
@@ -260,11 +215,31 @@ async function searchConfluencePages(keywords, siteUrl) {
 
     const data = await res.json();
     const results = data.results || [];
-    const findings = [];
+    let status = 'ok';
+    try {
+      const verdictCql = `type = "page" AND title ~ "Release Verdict" AND text ~ "${issueKey}" ORDER BY lastmodified DESC`;
+      const verdictRes = await api.asUser().requestConfluence(
+        route`/wiki/rest/api/search?cql=${verdictCql}&limit=5&excerpt=indexed`,
+        { headers: { Accept: 'application/json' } },
+      );
+      if (!verdictRes.ok) {
+        status = `partial (saved verdict search unavailable: ${verdictRes.status})`;
+      } else {
+        const verdictData = await verdictRes.json();
+        results.push(...(verdictData.results || []));
+      }
+    } catch (error) {
+      status = 'partial (saved verdict search unavailable)';
+      console.warn('Saved verdict search skipped:', error?.message);
+    }
+
+    const findingsById = new Map();
 
     for (const item of results) {
       const content = item.content || {};
       const title = item.title || content.title || 'Untitled Page';
+      const id = content.id || title;
+      if (findingsById.has(id)) continue;
       const excerpt = stripHtml(item.excerpt || '');
       const combined = `${title}. ${excerpt}`;
       const analysis = analyzeMatch(combined, keywords);
@@ -288,13 +263,13 @@ async function searchConfluencePages(keywords, siteUrl) {
           ? `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`
           : `/wiki${webui}`;
 
-      findings.push({
-        id: content.id || title,
+      findingsById.set(id, {
+        id,
         source: isPriorVerdict ? 'VERDICT' : 'CONFLUENCE',
         title,
         status: isPriorVerdict ? 'Saved Verdict' : 'Confluence Page',
         severity,
-        score: analysis.score + (isPriorVerdict ? 10 : 0),
+        score: analysis.score + (isPriorVerdict ? 20 : 0),
         matchedKeywords: analysis.matchedKeywords,
         matchedRisks: analysis.matchedRisks,
         snippet: analysis.snippet || excerpt || 'Matching Confluence document found.',
@@ -304,8 +279,8 @@ async function searchConfluencePages(keywords, siteUrl) {
     }
 
     return {
-      findings: findings.sort((a, b) => b.score - a.score).slice(0, 5),
-      status: 'ok',
+      findings: [...findingsById.values()].sort((a, b) => b.score - a.score).slice(0, 5),
+      status,
     };
   } catch (err) {
     console.warn('Confluence search skipped:', err?.message);
@@ -343,7 +318,7 @@ export async function scanGhostHistory(issueKey, siteUrl) {
 
   const [jiraFindings, confluenceRes, mitigation] = await Promise.all([
     searchPastJiraIssues(projectKey, issueKey, keywords, siteUrl),
-    searchConfluencePages(keywords, siteUrl),
+    searchConfluencePages(keywords, siteUrl, issueKey),
     getMitigation(issueKey),
   ]);
 

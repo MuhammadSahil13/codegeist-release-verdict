@@ -1,8 +1,8 @@
-# Forge Hello World
+# Release Verdict integrated app
 
-This project contains a Forge app written in Javascript that displays `Hello World!` in a Jira issue panel. 
+This is the integrated Forge app submitted to Codegeist. Its Jira project page combines a live release feed, Butterfly Effect dependency analysis, Ghost historical risk, Courtroom verdict capture, and judge tools. Ghost also remains available in a Jira issue panel.
 
-See [developer.atlassian.com/platform/forge/](https://developer.atlassian.com/platform/forge) for documentation and tutorials explaining Forge.
+See the repository [README](../README.md) and this app's [SPEC](SPEC.md) for the judge workflow, contracts, and limits.
 
 ## Requirements
 
@@ -10,33 +10,21 @@ See [Set up Forge](https://developer.atlassian.com/platform/forge/set-up-forge/)
 
 ## Quick start
 
-- Modify your app frontend by editing the `src/frontend/index.jsx` file.
+- Install dependencies and run checks from this directory:
 
-- Modify your app backend by editing the `src/resolvers/index.js` file to define resolver functions. See [Forge resolvers](https://developer.atlassian.com/platform/forge/runtime-reference/custom-ui-resolver/) for documentation on resolver functions.
-
-- Build and deploy your app by running:
 ```
-forge deploy
-```
-
-- Install your app in an Atlassian site by running:
-```
-forge install
+npm ci --legacy-peer-deps
+npm run lint
+npm test
 ```
 
-- Develop your app by running `forge tunnel` to proxy invocations locally:
+Deploy to development from this directory. The app ID in `manifest.yml` is already registered; do not register it again. Scope changes require a development deployment and installation upgrade/consent.
+
 ```
-forge tunnel
+forge deploy -e development
+forge install -e development --site <site>.atlassian.net --product jira
+forge install -e development --site <site>.atlassian.net --product confluence
 ```
-
-### Notes
-- Use the `forge deploy` command when you want to persist code changes.
-- Use the `forge install` command when you want to install the app on a new site.
-- Once the app is installed on a site, the site picks up the new app changes you deploy without needing to rerun the install command.
-
-## Support
-
-See [Get help](https://developer.atlassian.com/platform/forge/get-help/) for how to get help and provide feedback.
 
 ### Butterfly Effect (Blast Radius)
 
@@ -57,9 +45,15 @@ the keyboard-friendly list link back to Jira.
   can make the projected release date uncertain.
 - Simulation runs in the browser and never writes to Jira. The reusable
   server function `getBlastRadiusFindings(selection)` in
-  `src/blast-radius/forge-adapter.js` exposes live findings for future
-  caller-authorized Courtroom/MCP integrations. Those consumers and the judge
-  seeder are not implemented by this module.
+  `src/blast-radius/forge-adapter.js` exposes live findings used by Courtroom
+  and MCP tools. The judge seeder is explicit and writes only marked sample
+  data; it reuses marked records when run again.
+
+The MCP actions `check_release_readiness` and `get_historical_risks` are
+read-only. Third-party MCP access is disabled by default; enable tools per
+installation in Atlassian Administration. Release history scans are limited to
+ten issues per request, and the app does not ingest test/QA outcomes or use
+Teamwork Graph.
 
 Run `npm ci --legacy-peer-deps`, `npm run lint` and `npm test` from this app
 directory. The tests cover T1–T7 from the PRD against fixtures, plus Jira

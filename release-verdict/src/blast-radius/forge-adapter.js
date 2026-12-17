@@ -24,7 +24,7 @@ export async function loadBlastRadius({ projectKey, versionId, siteUrl, timeZone
   return readGraph(jira, { projectKey, versionId, versions, siteUrl, timeZone });
 }
 
-// Entry point for future server-side Courtroom and caller-authorized MCP integrations.
+// Shared caller-authorized Jira data adapter for project-page, Courtroom, and MCP flows.
 export async function getBlastRadiusFindings(selection) {
   return computeBlastRadius(await loadBlastRadius(selection)).findings;
 }

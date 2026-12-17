@@ -6,6 +6,13 @@ import {
   getSavedReleaseVerdict,
   unavailableHistoricalRiskContract,
 } from '../dashboard/service';
+import {
+  listCourtroomSpaces,
+  listCourtroomVersions,
+  loadCourtroomSnapshot,
+  saveCourtroomVerdict,
+} from '../courtroom/service';
+import { seedShoppingScenario } from '../seeder/service';
 
 const resolver = new Resolver();
 
@@ -84,6 +91,59 @@ resolver.define('getSavedReleaseVerdict', async ({ context, payload }) => {
       url: '',
       lastModified: null,
     };
+  }
+});
+
+resolver.define('listCourtroomVersions', async ({ context, payload }) => {
+  try {
+    return await listCourtroomVersions(payload?.projectKey || context?.extension?.project?.key);
+  } catch (error) {
+    return { error: error?.message || 'Could not load Jira releases.' };
+  }
+});
+
+resolver.define('listCourtroomSpaces', async () => {
+  try {
+    return await listCourtroomSpaces();
+  } catch (error) {
+    return { error: error?.message || 'Could not load Confluence spaces.' };
+  }
+});
+
+resolver.define('loadCourtroomSnapshot', async ({ context, payload }) => {
+  try {
+    return await loadCourtroomSnapshot({
+      projectKey: payload?.projectKey || context?.extension?.project?.key,
+      versionId: payload?.versionId || '',
+      siteUrl: context?.siteUrl || '',
+      timeZone: payload?.timeZone,
+    });
+  } catch (error) {
+    return { error: error?.message || 'Could not load release evidence.' };
+  }
+});
+
+resolver.define('saveCourtroomVerdict', async ({ context, payload }) => {
+  try {
+    return await saveCourtroomVerdict({
+      ...payload,
+      projectKey: payload?.projectKey || context?.extension?.project?.key,
+      siteUrl: context?.siteUrl || '',
+    });
+  } catch (error) {
+    return { error: error?.message || 'Could not save the Confluence verdict.' };
+  }
+});
+
+resolver.define('seedShoppingScenario', async ({ context, payload }) => {
+  try {
+    return await seedShoppingScenario({
+      projectKey: payload?.projectKey || context?.extension?.project?.key,
+      spaceKey: payload?.spaceKey,
+      siteUrl: context?.siteUrl || '',
+    });
+  } catch (error) {
+    return { error: error?.message || 'Could not seed the Shopping App scenario.' };
   }
 });
 

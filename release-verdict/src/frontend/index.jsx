@@ -119,7 +119,7 @@ const App = () => {
       {/* Header Row */}
       <Inline space="space.100" alignBlock="center" spread="space-between">
         <Inline space="space.100" alignBlock="center">
-          <Heading as="h3">Ghost of Projects Past</Heading>
+          <Heading size="small">Ghost of Projects Past</Heading>
           <Lozenge appearance={isMitigated ? 'success' : riskAppearance(riskLevel)}>
             {isMitigated ? 'MITIGATED' : `${riskLevel} HISTORICAL RISK`}
           </Lozenge>
@@ -167,7 +167,7 @@ const App = () => {
       {/* Historical Findings List */}
       {findings.length > 0 ? (
         <Stack space="space.100">
-          <Heading as="h4">Evidence Found ({findings.length})</Heading>
+          <Heading size="xsmall">Evidence Found ({findings.length})</Heading>
           {findings.map((item) => (
             <Box key={`${item.source}-${item.id}`} xcss={cardStyle}>
               <Stack space="space.075">
@@ -209,7 +209,7 @@ const App = () => {
       {findings.length > 0 ? (
         <Box xcss={cardStyle}>
           <Stack space="space.100">
-            <Heading as="h4">Developer Mitigation Check</Heading>
+            <Heading size="xsmall">Developer Mitigation Check</Heading>
             <Textfield
               name="mitigationNote"
               placeholder="e.g., Added double-charge regression test in checkout.spec.js"

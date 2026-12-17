@@ -64,9 +64,9 @@ function pageUrl(webui, siteUrl) {
 export async function getSavedReleaseVerdict({ projectKey, fixVersion, siteUrl = '' }) {
   if (!isProjectKey(projectKey)) throw new Error('Enter a valid Jira project key.');
   const version = safeCqlValue(fixVersion);
-  if (!version) return { status: 'no-release', title: '', url: '', lastModified: null };
 
-  const cql = `type = "page" AND title ~ "Release Verdict" AND title ~ "${version}" AND text ~ "${projectKey.toUpperCase()}" ORDER BY lastmodified DESC`;
+  const releaseClause = version ? ` AND title ~ "${version}"` : '';
+  const cql = `type = "page" AND title ~ "Release Verdict"${releaseClause} AND text ~ "${projectKey.toUpperCase()}" ORDER BY lastmodified DESC`;
   try {
     const response = await api.asUser().requestConfluence(
       route`/wiki/rest/api/search?cql=${cql}&limit=10&excerpt=indexed`,
