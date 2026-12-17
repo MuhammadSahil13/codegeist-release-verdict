@@ -1,0 +1,12 @@
+export function courtroomRiskBadge({ blast, historicalRisk, loading, historyLoading, error }) {
+  if (loading || historyLoading || error || !blast?.findings) return 'UNKNOWN';
+
+  const findings = blast.findings;
+  const historicalLevel = historicalRisk?.highestRisk?.riskLevel;
+  if (findings.activeBlockers.length || historicalLevel === 'HIGH') return 'HIGH';
+  if (findings.blockedItems.length || historicalLevel === 'MEDIUM') return 'MEDIUM';
+  if (!historicalRisk || historicalRisk.status === 'unavailable' || historicalRisk.status === 'partial') {
+    return 'UNKNOWN';
+  }
+  return 'LOW';
+}

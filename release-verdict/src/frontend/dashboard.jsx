@@ -20,6 +20,7 @@ import ForgeReconciler, {
 import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import { defaultVersion } from '../blast-radius/jira-data.mjs';
+import { courtroomRiskBadge } from '../dashboard/risk.mjs';
 import { BlastRadiusPanel } from './blast-radius';
 
 const panelStyle = xcss({
@@ -691,9 +692,13 @@ function Dashboard() {
       ? 'HIGH'
       : blast?.findings.blockedItems.length ? 'MEDIUM' : 'LOW',
     ghost: historicalRisk?.highestRisk?.riskLevel || (historyLoading ? 'UNKNOWN' : 'LOW'),
-    courtroom: verdict.status === 'pending'
-      ? 'MEDIUM'
-      : verdict.status === 'unavailable' ? 'UNKNOWN' : 'LOW',
+    courtroom: courtroomRiskBadge({
+      blast,
+      historicalRisk,
+      loading,
+      historyLoading,
+      error,
+    }),
     'judge-tools': 'UNKNOWN',
   };
   const alertCount = feedItems.filter((item) => item.priority >= 2).length;
