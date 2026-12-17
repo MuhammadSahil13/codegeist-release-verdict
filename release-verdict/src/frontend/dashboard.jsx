@@ -143,7 +143,7 @@ function ModuleCard({ card, status, active, onOpen }) {
       onClick={onOpen}
     >
       <Stack space="space.100" alignInline="start">
-        <Icon glyph={card.glyph} label={`${card.title} icon`} size="large" />
+        <Icon glyph={card.glyph} label={`${card.title} icon`} size="medium" />
         <Stack space="space.050" alignInline="start">
           <Heading as="h3" size="small">{card.title}</Heading>
           <Text color="color.text.subtle">{card.name}</Text>
@@ -464,7 +464,6 @@ function Dashboard() {
     <Stack space="space.200">
       <Inline space="space.150" alignBlock="center" shouldWrap>
         <Stack space="space.050">
-          <Heading as="h1" size="large">Release Verdict</Heading>
           <Text>Project {projectKey || '—'} · Selected release: {selectedVersion}</Text>
         </Stack>
         <Inline space="space.100" alignBlock="center">
