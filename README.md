@@ -4,9 +4,11 @@ Release Verdict is an Atlassian Forge app for [Codegeist 2026](https://codegeist
 
 ## What’s in this repository
 
-- **Butterfly Effect (Blast Radius):** Open a Jira project and select a fix version. The app reads live Jira issue links, follows blockers across releases and projects, and shows affected dates and owners. Try a hypothetical slip of up to 60 days without changing any tickets.
-- **Ghost of Projects Past:** An issue panel and Rovo agent for looking up related Jira and Confluence history. This is separate from the Blast Radius view.
-- **Coming later:** The Courtroom, judge sandbox seeder, and MCP release checks are described in [the project requirements](REQUIREMENTS.md). Blast Radius exposes shared findings for future integrations; those features are not available in this build.
+- **Integrated Codegeist submission:** [`release-verdict/`](release-verdict/) combines Butterfly Effect (dependency blast radius) and Ghost of Projects Past (historical Jira/Confluence risk checks).
+- **Standalone development apps:** [`apps/butterfly-effect/`](apps/butterfly-effect/), [`apps/ghost-of-projects-past/`](apps/ghost-of-projects-past/), and [`apps/ticket-courtroom/`](apps/ticket-courtroom/) are independent Forge apps with their own app IDs and manifests. The Courtroom app builds a release brief and saves human verdicts to Confluence.
+- The judge sandbox seeder and MCP release checks remain future work described in [the project requirements](REQUIREMENTS.md).
+
+The standalone apps are separate installations and do not replace or change `release-verdict/`, which remains the Codegeist submission.
 
 ## Try Blast Radius
 

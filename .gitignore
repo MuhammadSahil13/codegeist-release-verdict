@@ -1,4 +1,9 @@
 .env
-forge-auth.cmd
+.env.*
+!.env.example
+!.env.*.example
+forge-auth*.cmd
 node_modules/
+*.pem
+*.key
 .DS_Store
