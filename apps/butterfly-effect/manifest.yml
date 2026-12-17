@@ -1,0 +1,23 @@
+modules:
+  jira:projectPage:
+    - key: butterfly-effect-project-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Butterfly Effect
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/dbc4b7b8-043b-4048-9b7b-223c1c27d10c
