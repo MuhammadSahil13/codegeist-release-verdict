@@ -1,0 +1,85 @@
+modules:
+  jira:issuePanel:
+    - key: ghost-of-projects-past-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Ghost of Projects Past
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  rovo:agent:
+    - key: ghost-of-projects-past-agent
+      name: Ghost of Projects Past
+      description: Finds related Jira incidents, rollbacks, postmortems, and prior release verdicts.
+      prompt: >
+        You help release teams identify historical risks for Jira issues.
+        For a requested issue, call fetch-ticket-for-keywords to read its context.
+        Generate relevant domain keywords and real-world failure synonyms, then call
+        search-past-mistakes with the issue's project key, issue key, and keywords.
+        Distinguish relevant evidence from false positives. Return the keywords,
+        search query, risk level, and exact Jira or Confluence references. Never
+        claim that an issue is safe when a data source is unavailable.
+      conversationStarters:
+        - Check a Jira issue for past mistakes
+      actions:
+        - fetch-ticket-for-keywords
+        - search-past-mistakes
+  action:
+    - key: fetch-ticket-for-keywords
+      name: Fetch Ticket Details
+      function: fetchTicketFn
+      actionVerb: GET
+      description: Fetches a Jira issue's summary, description, labels, components, and project key.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to inspect, such as APP-123.
+    - key: search-past-mistakes
+      name: Search Past Mistakes
+      function: searchPastMistakesFn
+      actionVerb: GET
+      description: Searches Jira and Confluence for historical issues matching semantic keywords.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: true
+          description: The Jira project key containing the current issue.
+        issueKey:
+          title: Current Issue Key
+          type: string
+          required: false
+          description: The current Jira issue key to exclude from historical matches.
+        keywords:
+          title: Semantic Keywords
+          type: string
+          required: true
+          description: Comma-separated domain keywords and related failure terms.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: fetchTicketFn
+      handler: index.fetchTicketForKeywords
+    - key: searchPastMistakesFn
+      handler: index.searchPastMistakesByKeywords
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - search:confluence
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+  id: ari:cloud:ecosystem::app/d21542de-b3c9-4643-b034-0e191dedf5e8
