@@ -6,7 +6,6 @@ import ForgeReconciler, {
 import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import { defaultVersion } from '../blast-radius/jira-data.mjs';
-
 const cardBase = { padding: 'space.150', borderWidth: 'border.width', borderRadius: 'border.radius.100' };
 const card = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border' });
 const lateCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.danger' });
@@ -18,32 +17,34 @@ const changeLabel = (item) => item.done ? 'Done'
   : item.state === 'late' ? item.simulated ? `Simulated +${item.simulated} days` : `${item.daysLate} days late`
     : item.state === 'impacted' ? (item.impactedDate ? `Impacted: ${item.impactedDate}` : 'Blocked: no date')
       : item.absorbedSlack ? `${item.absorbedSlack} days of delay absorbed` : 'No projected delay';
-
 function IssueCard({ issue, baseline, critical, inspect, siteUrl }) {
   const changed = baseline && (baseline.state !== issue.state || baseline.impactedDate !== issue.impactedDate);
   return (
-    <Box xcss={changed ? simulatedCard : byState[issue.state]}>
+    <Box
+      xcss={changed ? simulatedCard : byState[issue.state]}
+      role="article"
+      tabIndex={0}
+      onKeyDown={(e) => { if (e.key === 'Enter') inspect(issue.key); }}
+    >
       <Stack space="space.075">
-        <Link href={`${siteUrl}/browse/${encodeURIComponent(issue.key)}`} openNewTab>{issue.key} · {issue.summary}</Link>
+        <Link href={`${siteUrl}/browse/${encodeURIComponent(issue.key)}`} openNewTab>{issue.key} Â· {issue.summary}</Link>
         <Inline space="space.100" shouldWrap>
           <Lozenge appearance={states[issue.state]}>{changeLabel(issue)}</Lozenge>
           {changed ? <Lozenge appearance="new">Simulated change</Lozenge> : null}
           {critical ? <Lozenge appearance="inprogress">Critical chain</Lozenge> : null}
         </Inline>
-        <Text>{issue.assignee} · {issue.status} · Due: {issue.plannedDate ?? 'No date'}</Text>
-        {changed ? <Text>Live: {baseline.impactedDate ?? baseline.plannedDate ?? 'No date'} → Simulated: {issue.impactedDate ?? issue.plannedDate ?? 'No date'}</Text> : null}
-        {issue.upstream.length ? <Text>← {issue.upstream.join(', ')}</Text> : null}
-        {issue.downstream.length ? <Text>→ {issue.downstream.join(', ')}</Text> : null}
+        <Text>{issue.assignee} Â· {issue.status} Â· Due: {issue.plannedDate ?? 'No date'}</Text>
+        {changed ? <Text>Live: {baseline.impactedDate ?? baseline.plannedDate ?? 'No date'} â†' Simulated: {issue.impactedDate ?? issue.plannedDate ?? 'No date'}</Text> : null}
+        {issue.upstream.length ? <Text>â† {issue.upstream.join(', ')}</Text> : null}
+        {issue.downstream.length ? <Text>â†' {issue.downstream.join(', ')}</Text> : null}
         {!issue.inRelease ? <Text>Outside selection</Text> : null}
         <Button appearance="subtle" onClick={() => inspect(issue.key)}>Details for {issue.key}</Button>
       </Stack>
     </Box>
   );
 }
-
 const projectOf = (context) => context.extension?.project?.key;
 const listOption = (label, value) => ({ label, value });
-
 function BlastRadius() {
   const [projectKey, setProjectKey] = useState('');
   const [projectDraft, setProjectDraft] = useState('');
@@ -61,7 +62,6 @@ function BlastRadius() {
   const [offset, setOffset] = useState(0);
   const [stepsPerView, setStepsPerView] = useState(4);
   const sequence = useRef(0);
-
   async function load(project, selected) {
     const call = ++sequence.current;
     setLoading(true);
@@ -88,7 +88,6 @@ function BlastRadius() {
       if (call === sequence.current) setLoading(false);
     }
   }
-
   useEffect(() => {
     let active = true;
     view.getContext().then((context) => {
@@ -109,7 +108,6 @@ function BlastRadius() {
     });
     return () => { active = false; sequence.current += 1; };
   }, []);
-
   const validSlip = /^\d{1,2}$/.test(simDays) && Number(simDays) <= 60;
   const live = useMemo(() => data && computeBlastRadius(data), [data]);
   const sim = useMemo(() => data && simKey && validSlip ? computeBlastRadius(data, { key: simKey, days: Number(simDays) }) : null,
@@ -130,7 +128,6 @@ function BlastRadius() {
     <IssueCard key={issue.key} issue={issue} baseline={sim ? baseByKey.get(issue.key) : null}
       critical={shown.findings.criticalChain.includes(issue.key)} inspect={setDetail} siteUrl={data.siteUrl} />
   );
-
   return (
     <Stack space="space.200">
       <Heading as="h1">Release Verdict</Heading>
@@ -153,40 +150,40 @@ function BlastRadius() {
               </Stack>
               <Button isDisabled={loading || !projectKey} onClick={() => load(projectKey, versionId)}>Refresh live data</Button>
             </Inline>
-            {loading ? <Inline space="space.100"><Spinner size="small" /><Text>Reading Jira issues and dependency links…</Text></Inline> : null}
+            {loading ? <Inline space="space.100"><Spinner size="small" /><Text>Reading Jira issues and dependency linksâ€¦</Text></Inline> : null}
             {error ? <SectionMessage title="Could not load Blast Radius" appearance="error"><Text>{error}</Text></SectionMessage> : null}
             {data && shown ? (
               <Stack space="space.200">
-                <Text>Computed {new Date(data.computedAt).toLocaleString()} · {data.nodes.length} visible issues loaded ({data.releaseCount} in selection)</Text>
+                <Text>Computed {new Date(data.computedAt).toLocaleString()} Â· {data.nodes.length} visible issues loaded ({data.releaseCount} in selection)</Text>
                 {data.partial || data.limited ? <SectionMessage appearance="warning" title="Partial graph">
                   <Text>{data.limited ? 'The linked-issue limit was reached. Narrow the selection to see more of its dependency chain.' : 'A linked issue request failed. Refresh before using this for a release decision.'}</Text>
                 </SectionMessage> : null}
                 {shown.cycles.length ? <SectionMessage appearance="warning" title="Dependency cycle detected">
-                  <Text>{shown.cycles.map((path) => path.join(' → ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
+                  <Text>{shown.cycles.map((path) => path.join(' â†' ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
                 </SectionMessage> : null}
                 <Inline space="space.150" shouldWrap>
                   <Lozenge appearance="removed">{shown.findings.activeBlockers.length} late blockers</Lozenge>
                   <Lozenge appearance="moved">{shown.findings.blockedItems.length} impacted issues</Lozenge>
                   <Lozenge>{shown.findings.affectedOwners.length} affected owners</Lozenge>
-                  <Text>Earliest projected release: {shown.findings.impliedReleaseDate ?? 'No date'}
+                  <Text>Earliest safe release date: {shown.findings.impliedReleaseDate ?? 'No date'}
                     {shown.uncertainReleaseDate || data.partial || data.limited || shown.cycles.length ? ' (incomplete evidence)' : ''}</Text>
                 </Inline>
-                {shown.findings.affectedOwners.length ? <Text>Affected: {shown.findings.affectedOwners.map(({ name, ticketKeys }) => `${name} (${ticketKeys.join(', ')})`).join(' · ')}</Text> : null}
+                {shown.findings.affectedOwners.length ? <Text>Affected: {shown.findings.affectedOwners.map(({ name, ticketKeys }) => `${name} (${ticketKeys.join(', ')})`).join(' Â· ')}</Text> : null}
                 {affectedGroups.length ? <Text>Affected components or labels: {affectedGroups.join(', ')}</Text> : null}
                 <Inline space="space.150" alignBlock="end" shouldWrap>
                   <Stack space="space.050">
                     <Label labelFor="sim-ticket">What-if slip (read-only)</Label>
                     <Select inputId="sim-ticket" isClearable placeholder="Choose a non-Done ticket"
-                      options={live.items.filter((issue) => !issue.done).map((issue) => listOption(`${issue.key} · ${issue.summary}`, issue.key))}
-                      value={simKey ? listOption(`${simKey} · ${baseByKey.get(simKey)?.summary ?? ''}`, simKey) : null}
+                      options={live.items.filter((issue) => !issue.done).map((issue) => listOption(`${issue.key} Â· ${issue.summary}`, issue.key))}
+                      value={simKey ? listOption(`${simKey} Â· ${baseByKey.get(simKey)?.summary ?? ''}`, simKey) : null}
                       onChange={(option) => setSimKey(option?.value ?? '')} />
                   </Stack>
-                  <Stack space="space.050"><Label labelFor="sim-days">Days (0–60)</Label>
+                  <Stack space="space.050"><Label labelFor="sim-days">Days (0â€"60)</Label>
                     <Textfield id="sim-days" type="number" min={0} max={60} value={simDays} onChange={(e) => setSimDays(e.target.value)} />
                   </Stack>
                   <ButtonGroup>
                     <Button isDisabled={!simKey || !validSlip || Number(simDays) === 0}
-                      onClick={() => setSimDays(String(Number(simDays) - 1))}>−1 day</Button>
+                      onClick={() => setSimDays(String(Number(simDays) - 1))}>âˆ'1 day</Button>
                     <Button isDisabled={!simKey || !validSlip || Number(simDays) === 60}
                       onClick={() => setSimDays(String(Number(simDays) + 1))}>+1 day</Button>
                     <Button isDisabled={!simKey} onClick={() => { setSimKey(''); setSimDays('3'); }}>Reset to live</Button>
@@ -216,7 +213,7 @@ function BlastRadius() {
                     <Inline space="space.200" alignBlock="start" shouldWrap>
                       {visibleLevels.map((level) => (
                         <Stack key={level} space="space.100">
-                          <Heading as="h3">{level === 0 ? 'Upstream' : `→ Dependency step ${level}`}</Heading>
+                          <Heading as="h3">{level === 0 ? 'Upstream' : `â†' Dependency step ${level}`}</Heading>
                           {filtered.filter((issue) => issue.level === level).map(renderIssue)}
                         </Stack>
                       ))}
@@ -240,8 +237,8 @@ function BlastRadius() {
                 {!filtered.length && data.nodes.length ? <Text>No issues match the current filters.</Text> : null}
                 {issueDetails ? <Box xcss={card}>
                   <Stack space="space.100">
-                    <Heading as="h3">{issueDetails.key} · {issueDetails.summary}</Heading>
-                    <Text>{issueDetails.assignee} · {issueDetails.status} · Planned: {issueDetails.plannedDate ?? 'No date'} · Impacted: {issueDetails.impactedDate ?? 'No date'}</Text>
+                    <Heading as="h3">{issueDetails.key} Â· {issueDetails.summary}</Heading>
+                    <Text>{issueDetails.assignee} Â· {issueDetails.status} Â· Planned: {issueDetails.plannedDate ?? 'No date'} Â· Impacted: {issueDetails.impactedDate ?? 'No date'}</Text>
                     <Text>Upstream blockers: {issueDetails.upstream.join(', ') || 'None'}</Text>
                     <Text>Direct downstream issues: {issueDetails.downstream.join(', ') || 'None'}</Text>
                     <Link href={`${data.siteUrl}/browse/${encodeURIComponent(issueDetails.key)}`} openNewTab>Open {issueDetails.key} in Jira</Link>
@@ -256,5 +253,4 @@ function BlastRadius() {
     </Stack>
   );
 }
-
 ForgeReconciler.render(<React.StrictMode><BlastRadius /></React.StrictMode>);
