@@ -159,7 +159,7 @@ function BlastRadius() {
                   <Text>{data.limited ? 'The linked-issue limit was reached. Narrow the selection to see more of its dependency chain.' : 'A linked issue request failed. Refresh before using this for a release decision.'}</Text>
                 </SectionMessage> : null}
                 {shown.cycles.length ? <SectionMessage appearance="warning" title="Dependency cycle detected">
-                  <Text>{shown.cycles.map((path) => path.join(' â†' ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
+                  <Text>{shown.cycles.map((path) => path.join(' -> ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
                 </SectionMessage> : null}
                 <Inline space="space.150" shouldWrap>
                   <Lozenge appearance="removed">{shown.findings.activeBlockers.length} late blockers</Lozenge>
