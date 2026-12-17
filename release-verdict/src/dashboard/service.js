@@ -1,0 +1,111 @@
+import api, { route } from '@forge/api';
+import { scanGhostHistory } from '../resolvers/ghost';
+import {
+  buildHistoricalRiskContract,
+  unavailableHistoricalRiskContract,
+} from '../contracts/historical-risk.mjs';
+
+const isIssueKey = (value) => typeof value === 'string'
+  && /^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(value);
+const isProjectKey = (value) => typeof value === 'string'
+  && /^[A-Z][A-Z0-9_]*$/i.test(value);
+const maxHistoricalScans = 10;
+const historicalScanConcurrency = 2;
+
+export async function collectReleaseHistoricalRisk(issueKeys, siteUrl = '') {
+  if (!Array.isArray(issueKeys) || issueKeys.some((key) => !isIssueKey(key))) {
+    throw new Error('HistoricalRisk requires a list of valid Jira issue keys.');
+  }
+
+  const keys = [...new Set(issueKeys.map((key) => key.toUpperCase()))];
+  if (!keys.length) return buildHistoricalRiskContract([], 0);
+
+  const selected = keys.slice(0, maxHistoricalScans);
+  const results = new Array(selected.length);
+  let nextIndex = 0;
+  const workers = Array.from(
+    { length: Math.min(historicalScanConcurrency, selected.length) },
+    async () => {
+      while (nextIndex < selected.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const issueKey = selected[index];
+        try {
+          const data = await scanGhostHistory(issueKey, siteUrl);
+          results[index] = data?.riskLevel
+            ? { issueKey, data }
+            : { issueKey, error: 'HistoricalRisk provider returned no risk level.' };
+        } catch (error) {
+          results[index] = {
+            issueKey,
+            error: error?.message || 'HistoricalRisk scan failed.',
+          };
+        }
+      }
+    },
+  );
+  await Promise.all(workers);
+  return buildHistoricalRiskContract(results, keys.length, keys.length > selected.length);
+}
+
+function safeCqlValue(value) {
+  return String(value || '')
+    .replace(/[^a-z0-9 ._-]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function pageUrl(webui, siteUrl) {
+  if (!webui) return '';
+  if (webui.startsWith('http')) return webui;
+  return `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`;
+}
+
+export async function getSavedReleaseVerdict({ projectKey, fixVersion, siteUrl = '' }) {
+  if (!isProjectKey(projectKey)) throw new Error('Enter a valid Jira project key.');
+  const version = safeCqlValue(fixVersion);
+  if (!version) return { status: 'no-release', title: '', url: '', lastModified: null };
+
+  const cql = `type = "page" AND title ~ "Release Verdict" AND title ~ "${version}" AND text ~ "${projectKey.toUpperCase()}" ORDER BY lastmodified DESC`;
+  try {
+    const response = await api.asUser().requestConfluence(
+      route`/wiki/rest/api/search?cql=${cql}&limit=10&excerpt=indexed`,
+      { headers: { Accept: 'application/json' } },
+    );
+    if (!response.ok) {
+      return {
+        status: 'unavailable',
+        message: `Confluence verdict search failed (HTTP ${response.status}).`,
+        title: '',
+        url: '',
+        lastModified: null,
+      };
+    }
+
+    const data = await response.json();
+    const pages = (data.results || [])
+      .filter((item) => /release verdict/i.test(item.title || item.content?.title || ''))
+      .sort((left, right) =>
+        String(right.lastModified || '').localeCompare(String(left.lastModified || '')));
+    const latest = pages[0];
+    if (!latest) return { status: 'pending', title: '', url: '', lastModified: null };
+
+    const content = latest.content || {};
+    return {
+      status: 'saved',
+      title: latest.title || content.title || 'Saved release verdict',
+      url: pageUrl(content._links?.webui || latest.url, siteUrl),
+      lastModified: latest.lastModified || null,
+    };
+  } catch (error) {
+    return {
+      status: 'unavailable',
+      message: error?.message || 'Confluence verdict search failed.',
+      title: '',
+      url: '',
+      lastModified: null,
+    };
+  }
+}
+
+export { unavailableHistoricalRiskContract };

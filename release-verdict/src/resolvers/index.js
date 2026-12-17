@@ -1,6 +1,11 @@
 import Resolver from '@forge/resolver';
 import { listBlastRadiusVersions, loadBlastRadius, getBlastRadiusFindings } from '../blast-radius/forge-adapter';
 import { scanGhostHistory, saveMitigation } from './ghost';
+import {
+  collectReleaseHistoricalRisk,
+  getSavedReleaseVerdict,
+  unavailableHistoricalRiskContract,
+} from '../dashboard/service';
 
 const resolver = new Resolver();
 
@@ -51,5 +56,35 @@ resolver.define('getBlastRadiusFindings', ({ context, payload }) =>
     timeZone: payload?.timeZone,
   }).catch((err) => ({ error: err?.message ?? 'Could not compute blast radius findings.' }))
 );
+
+resolver.define('getReleaseHistoricalRisk', async ({ context, payload }) => {
+  const issueKeys = payload?.issueKeys;
+  try {
+    return await collectReleaseHistoricalRisk(issueKeys, context?.siteUrl || '');
+  } catch (error) {
+    return unavailableHistoricalRiskContract(
+      error?.message || 'HistoricalRisk provider is unavailable.',
+      Array.isArray(issueKeys) ? issueKeys.length : 0,
+    );
+  }
+});
+
+resolver.define('getSavedReleaseVerdict', async ({ context, payload }) => {
+  try {
+    return await getSavedReleaseVerdict({
+      projectKey: payload?.projectKey || context?.extension?.project?.key,
+      fixVersion: payload?.fixVersion,
+      siteUrl: context?.siteUrl || '',
+    });
+  } catch (error) {
+    return {
+      status: 'unavailable',
+      message: error?.message || 'Confluence verdict search failed.',
+      title: '',
+      url: '',
+      lastModified: null,
+    };
+  }
+});
 
 export const handler = resolver.getDefinitions();

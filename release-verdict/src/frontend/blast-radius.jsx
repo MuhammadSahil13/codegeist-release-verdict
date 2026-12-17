@@ -1,12 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import ForgeReconciler, {
+import React, { useMemo, useState } from 'react';
+import {
   Box, Button, ButtonGroup, Heading, Inline, Label, Link, Lozenge, SectionMessage,
   Select, Spinner, Stack, Tabs, TabList, Tab, TabPanel, Text, Textfield, xcss,
 } from '@forge/react';
-import { invoke, view } from '@forge/bridge';
+import { invoke } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
-import { defaultVersion } from '../blast-radius/jira-data.mjs';
-const cardBase = { padding: 'space.150', borderWidth: 'border.width', borderRadius: 'border.radius.100' };
+const cardBase = { padding: 'space.150', borderWidth: 'border.width', borderRadius: 'radius.small' };
 const card = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border' });
 const lateCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.danger' });
 const impactedCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.warning' });
@@ -43,16 +42,14 @@ function IssueCard({ issue, baseline, critical, inspect, siteUrl }) {
     </Box>
   );
 }
-const projectOf = (context) => context.extension?.project?.key;
 const listOption = (label, value) => ({ label, value });
-function BlastRadius() {
-  const [projectKey, setProjectKey] = useState('');
-  const [projectDraft, setProjectDraft] = useState('');
-  const [versions, setVersions] = useState([]);
-  const [versionId, setVersionId] = useState('');
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+export function BlastRadiusPanel({
+  projectKey,
+  data,
+  loading,
+  error,
+  onRefresh,
+}) {
   const [simKey, setSimKey] = useState('');
   const [simDays, setSimDays] = useState('3');
   const [layout, setLayout] = useState('graph');
@@ -61,53 +58,6 @@ function BlastRadius() {
   const [detail, setDetail] = useState('');
   const [offset, setOffset] = useState(0);
   const [stepsPerView, setStepsPerView] = useState(4);
-  const sequence = useRef(0);
-  async function load(project, selected) {
-    const call = ++sequence.current;
-    setLoading(true);
-    setError('');
-    setData(null);
-    setSimKey('');
-    setDetail('');
-    setGroup('');
-    setOffset(0);
-    try {
-      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const available = await invoke('listBlastRadiusVersions', { projectKey: project });
-      const id = selected === undefined ? defaultVersion(available) : selected;
-      const graph = await invoke('loadBlastRadius', { projectKey: project, versionId: id, timeZone });
-      if (call !== sequence.current) return;
-      setProjectKey(project);
-      setProjectDraft(project);
-      setVersions(available);
-      setVersionId(id);
-      setData(graph);
-    } catch (e) {
-      if (call === sequence.current) setError(e?.message ?? 'Could not load the dependency graph.');
-    } finally {
-      if (call === sequence.current) setLoading(false);
-    }
-  }
-  useEffect(() => {
-    let active = true;
-    view.getContext().then((context) => {
-      if (!active) return;
-      const key = projectOf(context);
-      if (!key) {
-        setLoading(false);
-        setError('No project detected. Enter your Jira project key to start.');
-        return;
-      }
-      setProjectDraft(key);
-      load(key);
-    }).catch(() => {
-      if (active) {
-        setLoading(false);
-        setError('Could not read the Jira project context.');
-      }
-    });
-    return () => { active = false; sequence.current += 1; };
-  }, []);
   const validSlip = /^\d{1,2}$/.test(simDays) && Number(simDays) <= 60;
   const live = useMemo(() => data && computeBlastRadius(data), [data]);
   const sim = useMemo(() => data && simKey && validSlip ? computeBlastRadius(data, { key: simKey, days: Number(simDays) }) : null,
@@ -130,25 +80,15 @@ function BlastRadius() {
   );
   return (
     <Stack space="space.200">
-      <Heading as="h1">Release Verdict</Heading>
+      <Heading as="h2">Butterfly Effect (Blast Radius)</Heading>
       <Tabs id="release-verdict">
         <TabList><Tab>Blast Radius</Tab></TabList>
         <TabPanel>
           <Stack space="space.200">
             <Inline space="space.150" alignBlock="end" shouldWrap>
-              <Stack space="space.050">
-                <Label labelFor="project-key">Project key</Label>
-                <Textfield id="project-key" value={projectDraft} onChange={(e) => setProjectDraft(e.target.value)} />
-              </Stack>
-              <Button isDisabled={loading || !projectDraft.trim()} onClick={() => load(projectDraft.trim().toUpperCase())}>Load project</Button>
-              <Stack space="space.050">
-                <Label labelFor="release-version">Fix version</Label>
-                <Select inputId="release-version" isDisabled={loading || !projectKey}
-                  options={[listOption('All project issues', ''), ...versions.map((v) => listOption(v.name, v.id))]}
-                  value={listOption(versions.find((v) => v.id === versionId)?.name ?? 'All project issues', versionId)}
-                  onChange={(option) => load(projectKey, option?.value ?? '')} />
-              </Stack>
-              <Button isDisabled={loading || !projectKey} onClick={() => load(projectKey, versionId)}>Refresh live data</Button>
+              <Text>Project: {projectKey}</Text>
+              <Text>Release: {data?.fixVersion || 'All project issues'}</Text>
+              <Button isDisabled={loading || !projectKey} onClick={onRefresh}>Refresh live data</Button>
             </Inline>
             {loading ? <Inline space="space.100"><Spinner size="small" /><Text>Reading Jira issues and dependency linksâ€¦</Text></Inline> : null}
             {error ? <SectionMessage title="Could not load Blast Radius" appearance="error"><Text>{error}</Text></SectionMessage> : null}
@@ -253,4 +193,3 @@ function BlastRadius() {
     </Stack>
   );
 }
-ForgeReconciler.render(<React.StrictMode><BlastRadius /></React.StrictMode>);

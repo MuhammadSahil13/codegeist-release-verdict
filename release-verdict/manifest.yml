@@ -9,7 +9,7 @@ modules:
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   jira:projectPage:
     - key: release-verdict-project-page
-      resource: blast-radius
+      resource: dashboard
       resolver:
         function: resolver
       render: native
@@ -78,8 +78,8 @@ modules:
 resources:
   - key: main
     path: src/frontend/index.jsx
-  - key: blast-radius
-    path: src/frontend/blast-radius.jsx
+  - key: dashboard
+    path: src/frontend/dashboard.jsx
 permissions:
   scopes:
     - read:jira-work
