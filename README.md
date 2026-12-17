@@ -1,43 +1,51 @@
 # Release Verdict
 
-Release Verdict is an Atlassian Forge app for [Codegeist 2026](https://codegeist2026.devpost.com/), in the **Apps for Software Teams** category. It helps release managers answer a concrete question inside Jira: **If this ticket slips, what else moves?**
+Release Verdict is the integrated Forge app submitted to Codegeist 2026. Its Jira project page brings live dependency impact, Ghost historical risk, a Confluence-backed release decision, and judge tools into one home. The Ghost issue panel remains available on Jira tickets.
 
-## What’s in this repository
+## Repository layout
 
-- **Integrated Codegeist submission:** [`release-verdict/`](release-verdict/) combines Butterfly Effect (dependency blast radius) and Ghost of Projects Past (historical Jira/Confluence risk checks).
-- **Standalone development apps:** [`apps/butterfly-effect/`](apps/butterfly-effect/), [`apps/ghost-of-projects-past/`](apps/ghost-of-projects-past/), and [`apps/ticket-courtroom/`](apps/ticket-courtroom/) are independent Forge apps with their own app IDs and manifests. The Courtroom app builds a release brief and saves human verdicts to Confluence.
-- The judge sandbox seeder and MCP release checks remain future work described in [the project requirements](REQUIREMENTS.md).
+- [`release-verdict/`](release-verdict/) is the integrated submission and the app judges should install.
+- [`apps/butterfly-effect/`](apps/butterfly-effect/), [`apps/ghost-of-projects-past/`](apps/ghost-of-projects-past/), and [`apps/ticket-courtroom/`](apps/ticket-courtroom/) are independent development apps with separate manifests and app IDs.
+- [`packages/contracts/`](packages/contracts/) contains shared TypeScript declarations for HistoricalRisk, Blast Radius, and Courtroom verdict payloads.
 
-The standalone apps are separate installations and do not replace or change `release-verdict/`, which remains the Codegeist submission.
+The standalone apps are not required to use the integrated submission. Each installation is independent.
 
-## Try Blast Radius
+## What the integrated app does
 
-After installing the Forge app on a Jira test site, open a project and go to **Release Verdict → Blast Radius**. Pick a release with a few issues linked using Jira’s **Blocks** link. Give the issues planned dates, then try:
+- Reads Jira issues and Blocks links as the viewing user, computes overdue blockers and downstream impact, and supports a browser-only what-if simulation.
+- Scans Jira and Confluence history for risk signals and displays source links and mitigation notes.
+- Builds a two-sided release brief and saves the chosen verdict, rationale, and evidence snapshot to an accessible Confluence space.
+- Can seed a marked Shopping App v2.0 scenario of Jira issues, dependencies, and Confluence pages. It reuses existing records carrying its scenario markers.
+- Exposes read-only `check_release_readiness` and `get_historical_risks` Rovo MCP tools.
 
-1. Find an overdue upstream issue and inspect the tickets and owners it affects.
-2. Simulate a three-day slip and compare the dates with the live view. Select **Reset to live** to clear the simulation.
-3. Update the upstream issue’s status or dates in Jira, then use **Refresh live data** to recompute the graph.
-4. Switch to **Accessible list** for the same issue details in a keyboard-friendly view.
+Current limitations: Jira has no app-supplied test or QA result data; release-history scans are capped at ten issues per request; the seeder creates sample records only when explicitly activated. Teamwork Graph is not used or claimed.
 
-## Developer setup
+## Judge demo
 
-Use Node.js compatible with the app’s Forge runtime (Node.js 24), the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/), contributor access to the existing Forge app, and a Jira test site where you can install it.
+1. Install the integrated `release-verdict/` development app in Jira and Confluence.
+2. Open a Jira project and select the **Release Verdict** page.
+3. Use the release selector or choose **All project issues**. The home feed and module cards are calculated from the live data available to the viewer.
+4. Open **Blast** to inspect dependencies and simulate a slip; simulations do not edit Jira.
+5. Open **Ghost** to review Jira and Confluence findings on the selected release issues. Open Ghost directly on a ticket to scan that ticket.
+6. Open **Court** to choose a decision and save the evidence and rationale to a Confluence space.
+7. Open **Tools** to seed Shopping App v2.0 on a test project. The tool reuses marked issues/pages on repeat runs; it does not overwrite existing user content.
+8. Rovo MCP exposes the two read-only tools. External MCP access is disabled by default; a site or org administrator must enable the tools for each app installation in Atlassian Administration.
 
-```sh
-cd release-verdict
+## Development
+
+Use Node.js 24 and the Forge CLI. Run commands from each app's own directory:
+
+```powershell
+Set-Location release-verdict
 npm ci --legacy-peer-deps
 npm run lint
 npm test
 ```
 
-The Forge manifest is in [release-verdict/manifest.yml](release-verdict/manifest.yml). From that directory, follow Atlassian’s [deploy](https://developer.atlassian.com/platform/forge/cli-reference/deploy/) and [install](https://developer.atlassian.com/platform/forge/cli-reference/install/) instructions to use the development environment on a test site. A GitHub push alone does not deploy the app.
+For the standalone apps, repeat lint and tests from each `apps/<app-name>/` folder. Deploy only to the Forge development environment unless production deployment is explicitly approved. The integrated app already has an app ID; do not register it again. A GitHub push does not deploy a Forge app.
 
-## Codegeist submission
+Read [AGENTS.md](AGENTS.md) and [SPEC.md](SPEC.md) before changing the monorepo. The integrated app has its own [specification](release-verdict/SPEC.md).
 
-**Deadline: December 22, 2026, at 1:00 p.m. Arizona time (noon Pacific).** See the [official rules](https://codegeist2026.devpost.com/rules).
+## Codegeist
 
-- Provide an external [Forge installation link](https://developer.atlassian.com/platform/forge/distribute-your-apps/) and test it on a separate site before sharing it with judges.
-- Publish a public YouTube demo under five minutes. Show the same dependency chain in the live view, after simulation, and after a Jira edit.
-- Select **Apps for Software Teams** on Devpost and explain how Release Verdict uses Forge and Jira. Claim bonus categories only for capabilities demonstrated in the submitted build.
-
-The judge installation and demo links aren’t published here yet.
+Deadline: December 22, 2026, 1:00 p.m. MST. See the [official rules](https://codegeist2026.devpost.com/rules). Do not claim capabilities that are not in the deployed integrated app.
