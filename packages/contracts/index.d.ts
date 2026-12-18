@@ -1,5 +1,5 @@
 export type RiskLevel = 'UNKNOWN' | 'LOW' | 'MEDIUM' | 'HIGH';
-export type ContractStatus = 'empty' | 'ready' | 'partial' | 'unavailable';
+export type ContractStatus = 'empty' | 'ready' | 'partial' | 'scanning' | 'unavailable';
 
 export interface HistoricalRiskFinding {
   id: string;
@@ -7,6 +7,7 @@ export interface HistoricalRiskFinding {
   title: string;
   severity: Exclude<RiskLevel, 'UNKNOWN'>;
   snippet: string;
+  fullSnippet?: string;
   url: string;
   matchedRisks: string[];
 }
@@ -27,6 +28,7 @@ export interface HistoricalRiskContract {
   requestedCount: number;
   scannedCount: number;
   failedCount: number;
+  processedCount?: number;
   limitReached: boolean;
   highestRisk: HistoricalRiskScan | null;
   scans: HistoricalRiskScan[];
@@ -42,7 +44,8 @@ export interface BlastRadiusIssue {
   impactedDate: string | null;
   inRelease: boolean;
   done: boolean;
-  state: 'late' | 'impacted' | 'neutral';
+  state: 'late' | 'impacted' | 'buffered' | 'neutral';
+  absorbedSlack: number;
   upstream: string[];
   downstream: string[];
 }
@@ -72,6 +75,14 @@ export interface BlastRadiusContract {
       impactedDate: string | null;
       blockedBy: string[];
     }>;
+    bufferedItems: Array<{
+      key: string;
+      summary: string;
+      assignee: string | null;
+      plannedDate: string | null;
+      absorbedSlack: number;
+    }>;
+    cascadeKeys: string[];
     affectedOwners: Array<{ name: string; ticketKeys: string[] }>;
     impliedReleaseDate: string | null;
     criticalChain: string[];

@@ -7,8 +7,9 @@ Release Verdict is the integrated Forge app submitted to Codegeist 2026. Its Jir
 - [`release-verdict/`](release-verdict/) is the integrated submission and the app judges should install.
 - [`apps/butterfly-effect/`](apps/butterfly-effect/), [`apps/ghost-of-projects-past/`](apps/ghost-of-projects-past/), and [`apps/ticket-courtroom/`](apps/ticket-courtroom/) are independent development apps with separate manifests and app IDs.
 - [`packages/contracts/`](packages/contracts/) contains shared TypeScript declarations for HistoricalRisk, Blast Radius, and Courtroom verdict payloads.
+- [`packages/ghost-core/`](packages/ghost-core/) is the shared Ghost matching and scan contract used by the integrated and standalone Ghost apps.
 
-The standalone apps are not required to use the integrated submission. Each installation is independent.
+Judges should install the integrated `release-verdict/` app only. The standalone Ghost app is optional for development; installing it alongside the integrated app intentionally adds a second issue panel, but both panels use the same Jira/Confluence matcher and evidence contract.
 
 ## What the integrated app does
 
@@ -18,7 +19,7 @@ The standalone apps are not required to use the integrated submission. Each inst
 - Can seed a marked Shopping App v2.0 scenario of Jira issues, dependencies, and Confluence pages. It reuses existing records carrying its scenario markers.
 - Exposes read-only `check_release_readiness` and `get_historical_risks` Rovo MCP tools.
 
-Teamwork Graph enrichment is implemented with current-user authorization and granular read scopes. It adds related Jira work items, linked Confluence pages/contributors, and affected teams where available; empty or failed lookups remain visibly partial while Jira/Confluence REST findings are retained. A live KAN check for KAN-4 returned related work items KAN-8 and KAN-11 and a Confluence page contributor. Jira has no app-supplied test or QA result data; release-history scans are capped at ten issues per request; the seeder creates sample records only when explicitly activated.
+Teamwork Graph enrichment is implemented with current-user authorization and granular read scopes. It adds related Jira work items, linked Confluence pages/contributors, and affected teams where available; empty or failed lookups remain visibly partial while Jira/Confluence REST findings are retained. A live KAN check for KAN-4 returned related work items KAN-8 and KAN-11 and a Confluence page contributor. Release history scans all selected issues in bounded batches, shows progress, and caches per-issue results for the current selection; partial warnings appear only for failed scans or evidence sources. Jira has no app-supplied test or QA result data; the seeder creates sample records only when explicitly activated.
 
 ## Judge demo
 
