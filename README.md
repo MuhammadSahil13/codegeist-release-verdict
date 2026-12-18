@@ -44,7 +44,7 @@ npm test
 
 For the standalone apps, repeat lint and tests from each `apps/<app-name>/` folder. Deploy only to the Forge development environment unless production deployment is explicitly approved. The integrated app already has an app ID; do not register it again. A GitHub push does not deploy a Forge app.
 
-Read [AGENTS.md](AGENTS.md) and [SPEC.md](SPEC.md) before changing the monorepo. The integrated app has its own [specification](release-verdict/SPEC.md).
+Read [AGENTS.md](AGENTS.md) and [REQUIREMENTS.md](REQUIREMENTS.md) before changing the monorepo. The integrated app's current behavior and limits are listed in the implementation status section of REQUIREMENTS.md.
 
 ## Codegeist
 

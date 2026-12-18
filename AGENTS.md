@@ -1,7 +1,7 @@
 # Repository guidance
 
 - Keep the integrated Codegeist submission in `release-verdict/`; standalone Forge apps under `apps/` keep separate manifests and identities.
-- Read this file, `SPEC.md`, and the target app's `AGENTS.md` and `SPEC.md` before changing app behavior.
+- Read this file, `REQUIREMENTS.md`, and the target app's `AGENTS.md` before changing app behavior.
 - Do not re-register an app with an existing manifest ID. Do not change partner-owned implementation without explicit authorization.
 - Forge REST calls should use the current user's authorization where possible, validate inputs, surface failures, and use only scopes needed by implemented behavior.
 - Keep all project and issue data live. Fixed sample content is allowed only inside the explicitly activated judge seeder.

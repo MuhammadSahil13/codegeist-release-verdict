@@ -117,7 +117,7 @@ A single Atlassian Forge app that connects three tightly linked capabilities int
 
 ## 5. Implementation status
 
-Sections 1-4 above are the original requirements, kept unchanged. This section records what the integrated app in `release-verdict/` implements today. See `release-verdict/SPEC.md` for module and data-flow detail. Jira, Confluence, and Teamwork Graph requests run as the current user, and all project and issue data is read live.
+Sections 1-4 above are the original requirements, kept unchanged. This section records what the integrated app in `release-verdict/` implements today. Module and data-flow detail is in `release-verdict/README.md` and the code. Jira, Confluence, and Teamwork Graph requests run as the current user, and all project and issue data is read live.
 
 | Req | Status | Notes |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ Sections 1-4 above are the original requirements, kept unchanged. This section r
 | 2.2 Butterfly Effect | Implemented | Project page. Follows Blocks links, reports late issues, late blockers (late issues that still block open work), impacted issues, and affected owners. Unassigned work is reported separately and never counted as an owner. The what-if simulation is read-only. Inaccessible links are omitted and reported as a partial graph. Teamwork Graph team lookups are best effort: empty or failed lookups show a partial status with the reason while the REST cascade stays visible. |
 | 2.3 Ticket Courtroom | Implemented, with differences | The Ship and Don't Ship cases are built deterministically from live Jira and Ghost evidence, not by a Rovo agent. Ship lists positive evidence only and Don't Ship lists negative evidence only. Neutral limits are shown as caveats. A verdict is saved as a new Confluence page in a user-selected space that Ghost can later discover. Existing pages are not updated. |
 | 2.4 MCP tools | Implemented | `rovo:mcp` exposes read-only `check_release_readiness` and `get_historical_risks`. A site or org admin must enable external MCP access per installation. |
-| 2.5 Judge seeder | Implemented, with differences | Lives in the Tools view of the project page, not a settings drawer. It runs only on explicit user action, creates marked Shopping App v2.0 issues and Confluence pages, and reuses marked records on repeat runs. The Confluence space is chosen from the user's accessible spaces. |
+| 2.5 Judge seeder | Implemented, with differences | Lives in the Tools view of the project page, not a settings drawer. It runs only on explicit user action, creates marked Shopping App v2.0 issues and Confluence pages, and reuses marked records on repeat runs. The "Confluence space" selector lists the user's accessible spaces by name, defaults to "Software Development" (SD) when present, and passes the selected key exactly as listed (personal space keys are case-sensitive). |
 
 ### Known gaps and limits
 
@@ -133,3 +133,11 @@ Sections 1-4 above are the original requirements, kept unchanged. This section r
 - Release-level historical scans cover at most ten issues per request. Larger releases show a partial warning with exact counts (for example, 10 of 27 issues scanned).
 - The Ghost panel does not prompt the developer to link a mitigation test; it records a free-text mitigation note.
 - The standalone apps under `apps/` are separate installations. Installing the standalone Ghost app next to `release-verdict` adds a second Ghost panel on each issue. Judges should install only the integrated app.
+
+### Behavior rules
+
+- Blast reports late issues (everything the cascade marks late) separately from late blockers (late issues that still block open work). Affected owners are real assignees; unassigned impacted issues are listed separately.
+- Ghost uses one match count everywhere. Confluence blueprint pages ("Template - ...") and pages sharing no keyword with the ticket are not evidence. Snippets end on a word boundary with an ellipsis. Related Jira links from Teamwork Graph show an assignee or "Unassigned".
+- A Teamwork Graph status that is not ready carries a reason with exact counts, and the REST cascade stays visible.
+- Courtroom's Ship case is positive evidence only and Don't Ship is negative evidence only. Neutral limits are shown as caveats, and an incomplete scan is never a positive.
+- Story cards show a loading state until their data arrives; UNKNOWN means a finished but incomplete or unavailable result.
