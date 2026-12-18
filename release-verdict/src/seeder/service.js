@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
 import { listBlastRadiusVersions } from '../blast-radius/forge-adapter';
+import { findSpaceByKey, normalizeSpaceKey, validSpaceKey } from '../courtroom/logic.mjs';
 
 const scenarioLabel = 'rv-shopping-v2';
 const scenarioIssues = [
@@ -170,13 +171,18 @@ async function findSeedPage(spaceId, title) {
   return (result.results || []).some((page) => page.title === title);
 }
 
-async function ensureScenarioPages(spaceKey, siteUrl, byIndex) {
+// Resolves the selected space as the viewer. Done before any Jira write so a bad
+// space never leaves a half-seeded project behind.
+async function resolveSpace(spaceKey) {
   const spaceResponse = await requestConfluence(
     route`/wiki/api/v2/spaces?keys=${spaceKey}&limit=1`,
   );
-  const space = (spaceResponse.results || []).find((item) => item.key === spaceKey);
+  const space = findSpaceByKey(spaceResponse.results, spaceKey);
   if (!space?.id) throw new Error(`Confluence space "${spaceKey}" was not found or is not accessible.`);
+  return space;
+}
 
+async function ensureScenarioPages(space, siteUrl, byIndex) {
   let created = 0;
   for (const page of seededPages) {
     if (await findSeedPage(space.id, page.title)) continue;
@@ -207,18 +213,20 @@ async function ensureScenarioPages(spaceKey, siteUrl, byIndex) {
 
 export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl }) {
   const project = typeof projectKey === 'string' ? projectKey.trim().toUpperCase() : '';
-  const space = typeof spaceKey === 'string' ? spaceKey.trim().toUpperCase() : '';
+  // Personal space keys ("~7120...") are case-sensitive: never change their case.
+  const space = normalizeSpaceKey(spaceKey);
   if (!/^[A-Z][A-Z0-9_]*$/.test(project)) throw new Error('Provide a valid Jira project key.');
-  if (!/^~?[A-Z0-9][A-Z0-9_-]{0,254}$/.test(space)) throw new Error('Choose a valid Confluence space.');
+  if (!validSpaceKey(space)) throw new Error('Choose a valid Confluence space.');
   if (typeof siteUrl !== 'string' || !/^https:\/\/[a-z0-9.-]+$/i.test(siteUrl)) {
     throw new Error('The Jira site URL is unavailable; reload the project page and retry.');
   }
 
+  const resolvedSpace = await resolveSpace(space);
   const versionId = await getOrCreateVersion(project);
   const existing = await findSeedIssues(project);
   const byIndex = await ensureScenarioIssues(project, versionId, existing);
   await ensureScenarioLinks(byIndex);
-  const createdPages = await ensureScenarioPages(space, siteUrl, byIndex);
+  const createdPages = await ensureScenarioPages(resolvedSpace, siteUrl, byIndex);
   const createdIssues = scenarioIssues.filter((item) => !existing.has(item.index)).length;
   return {
     contract: 'JudgeScenarioSeed/v1',

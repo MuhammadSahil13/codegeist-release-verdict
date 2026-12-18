@@ -237,3 +237,40 @@ test('Bug 5: Confluence excerpts truncated mid-word lose the partial word', () =
   assert.doesNotMatch(out, /cart t/);
   assert.equal(completeExcerpt('A complete sentence.'), 'A complete sentence.');
 });
+
+// ---- Bug 4 (round 2): personal space keys are case-sensitive ----------------
+
+import { findSpaceByKey, normalizeSpaceKey, validSpaceKey } from '../src/courtroom/logic.mjs';
+import { defaultSpaceKey } from '../src/dashboard/presentation.mjs';
+
+const personalKey = '~71202082832FAfdb2140128525f7e4e90e86da';
+
+test('Bug 4: normalizing a space key never changes its case', () => {
+  assert.equal(normalizeSpaceKey(`  ${personalKey}  `), personalKey);
+  assert.equal(normalizeSpaceKey('SD'), 'SD');
+  assert.equal(normalizeSpaceKey(undefined), '');
+});
+
+test('Bug 4: lowercase and mixed-case personal keys are valid; injection is not', () => {
+  assert.equal(validSpaceKey(personalKey), true);
+  assert.equal(validSpaceKey('SD'), true);
+  assert.equal(validSpaceKey('SD" OR type=page'), false);
+  assert.equal(validSpaceKey(''), false);
+});
+
+test('Bug 4: the exact personal key resolves; a re-cased one does not', () => {
+  const spaces = [{ id: '1', key: 'SD' }, { id: '2', key: personalKey }];
+  assert.equal(findSpaceByKey(spaces, personalKey).id, '2');
+  assert.equal(findSpaceByKey(spaces, personalKey.toUpperCase()), undefined);
+  assert.equal(findSpaceByKey(spaces, 'sd').id, '1');
+});
+
+test('Bug 4: the selector defaults to Software Development, not the personal space', () => {
+  const personal = { key: personalKey, name: 'khushalsai', type: 'personal' };
+  const sd = { key: 'SD', name: 'Software Development', type: 'global' };
+  assert.equal(defaultSpaceKey([personal, sd]), 'SD');
+  assert.equal(defaultSpaceKey([personal, { key: 'SD', name: 'Dev', type: 'global' }]), 'SD');
+  assert.equal(defaultSpaceKey([personal, { key: 'OPS', name: 'Operations', type: 'global' }]), 'OPS');
+  assert.equal(defaultSpaceKey([personal]), personalKey);
+  assert.equal(defaultSpaceKey([]), '');
+});

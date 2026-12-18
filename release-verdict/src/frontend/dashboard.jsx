@@ -23,6 +23,7 @@ import { courtroomRiskBadge } from '../dashboard/risk.mjs';
 import {
   blastStoryRisk,
   dashboardVersionSelection,
+  defaultSpaceKey,
   ghostStoryRisk,
   releaseFeedState,
   releaseRiskSentence,
@@ -418,7 +419,7 @@ function CourtroomPanel({
         setSpaces([]);
       } else {
         setSpaces(availableSpaces);
-        setSpaceKey((current) => current || availableSpaces[0]?.key || '');
+        setSpaceKey((current) => current || defaultSpaceKey(availableSpaces));
       }
     }).catch((loadError) => {
       if (active) setError(loadError?.message || 'Could not load Courtroom data.');
@@ -591,7 +592,7 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount }
       if (!active) return;
       if (result?.error) throw new Error(result.error);
       setSpaces(result);
-      setSpaceKey(result[0]?.key || '');
+      setSpaceKey(defaultSpaceKey(result));
     }).catch((error) => {
       if (active) setSeedError(error?.message || 'Could not load Confluence spaces.');
     }).finally(() => {

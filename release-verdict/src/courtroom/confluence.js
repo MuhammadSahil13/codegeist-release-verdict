@@ -1,5 +1,10 @@
 import api, { route } from '@forge/api';
-import { escapeXml, validSpaceKey } from './logic.mjs';
+import {
+  escapeXml,
+  findSpaceByKey,
+  normalizeSpaceKey,
+  validSpaceKey,
+} from './logic.mjs';
 import { countLabel } from '../text.mjs';
 
 export async function listCourtroomSpaces() {
@@ -48,7 +53,8 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
     throw new Error('Target date or conditions must be 120 characters or fewer.');
   }
 
-  const normalizedSpaceKey = typeof spaceKey === 'string' ? spaceKey.trim().toUpperCase() : '';
+  // Keep the exact key from the selector: personal space keys are case-sensitive.
+  const normalizedSpaceKey = normalizeSpaceKey(spaceKey);
   if (!validSpaceKey(normalizedSpaceKey)) throw new Error('Choose a valid Confluence space.');
   const spacesResponse = await api.asUser().requestConfluence(
     route`/wiki/api/v2/spaces?keys=${normalizedSpaceKey}&limit=1`,
@@ -59,7 +65,7 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
   }
 
   const spaces = await spacesResponse.json();
-  const space = (spaces.results || []).find((item) => item.key === normalizedSpaceKey);
+  const space = findSpaceByKey(spaces.results, normalizedSpaceKey);
   if (!space?.id) {
     throw new Error(`Confluence space "${normalizedSpaceKey}" was not found or is not accessible.`);
   }

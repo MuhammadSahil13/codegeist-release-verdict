@@ -91,8 +91,29 @@ export function escapeXml(value) {
     .replace(/'/g, '&apos;');
 }
 
+/**
+ * Confluence space keys are case-sensitive for personal spaces
+ * ("~71202082832FAfdb..."), so the key chosen in the selector is passed through
+ * exactly as listed. Only surrounding whitespace is removed; case is never changed.
+ */
+export function normalizeSpaceKey(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 export function validSpaceKey(value) {
-  return typeof value === 'string' && /^~?[A-Z0-9][A-Z0-9_-]{0,254}$/.test(value);
+  return typeof value === 'string' && /^~?[A-Za-z0-9][A-Za-z0-9_-]{0,254}$/.test(value);
+}
+
+/**
+ * Picks the requested space out of a Confluence space listing. An exact key match
+ * always wins; a case-insensitive match is only allowed for non-personal keys.
+ */
+export function findSpaceByKey(spaces, key) {
+  const list = Array.isArray(spaces) ? spaces : [];
+  const exact = list.find((space) => space?.key === key);
+  if (exact) return exact;
+  if (key.startsWith('~')) return undefined;
+  return list.find((space) => String(space?.key || '').toLowerCase() === key.toLowerCase());
 }
 
 export function normalizeVersionId(value) {

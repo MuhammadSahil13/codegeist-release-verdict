@@ -4,7 +4,7 @@ This is the integrated Forge app submitted to Codegeist. Its Jira project page c
 
 Historical matches are evidence to review, not proof that the current work is affected.
 
-See the repository [README](../README.md) and this app's [SPEC](SPEC.md) for the judge workflow, contracts, and limits.
+See the repository [README](../README.md) and [REQUIREMENTS.md](../REQUIREMENTS.md) for the judge workflow, current behavior, and limits.
 
 ## Requirements
 

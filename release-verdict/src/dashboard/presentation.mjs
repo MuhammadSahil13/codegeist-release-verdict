@@ -68,3 +68,19 @@ export function spaceOptionLabel(space) {
 export function releaseRiskSentence(level) {
   return `Current release risk: ${String(level || 'UNKNOWN').toUpperCase()}.`;
 }
+
+/**
+ * Which Confluence space the selector starts on. Verdict pages live in the
+ * "Software Development" (SD) space, so prefer it; otherwise prefer a shared
+ * space over someone's personal space; otherwise fall back to the first space.
+ * Always returns a key that exists in `spaces`, or '' when there are none.
+ */
+export function defaultSpaceKey(spaces) {
+  const list = Array.isArray(spaces) ? spaces : [];
+  const isPersonal = (space) => space.type === 'personal' || String(space.key).startsWith('~');
+  const preferred = list.find((space) => String(space.name || '').trim().toLowerCase() === 'software development')
+    || list.find((space) => !isPersonal(space) && String(space.key).toLowerCase() === 'sd')
+    || list.find((space) => !isPersonal(space))
+    || list[0];
+  return preferred?.key || '';
+}
