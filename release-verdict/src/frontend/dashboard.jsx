@@ -42,7 +42,7 @@ const storyButtonStyle = xcss({
   borderWidth: 'border.width',
   borderRadius: 'radius.small',
   padding: 'space.100',
-  width: '180px',
+  width: '112px',
   maxWidth: '100%',
   ':hover': {
     backgroundColor: 'color.background.neutral.subtle.hovered',
