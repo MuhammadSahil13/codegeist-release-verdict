@@ -1,58 +1,135 @@
-# Release Verdict requirements and scenario
+# Release Verdict (`release-verdict`) — Codegeist App Requirements
 
-This document records the intended behavior for the integrated Codegeist submission. See the root README and `release-verdict/SPEC.md` for current implementation details and limitations.
+> **Category:** Software Teams  
+> **Target Persona:** Release Managers, Engineering Leads, and Developers shipping versioned releases in Jira & Confluence.  
+> **Theme Alignment:** *"Build with context, ship with confidence"* — proactive workflow gates embedded directly in Jira, backed by cross-product context (Jira + Confluence + Teamwork Graph + Rovo).
 
-## Product
+---
 
-Release Verdict helps Jira project teams evaluate release risk from live issue status, due dates, dependency links, historical Jira/Confluence findings, and a human-recorded release decision. Jira, Confluence, and Teamwork Graph requests run as the current user.
+## 1. Core Concept (One Cohesive Product)
 
-## Capabilities
+A single Atlassian Forge app that connects three tightly linked capabilities into a closed feedback loop:
 
-### Ghost of Projects Past
+1. **Ghost of Projects Past** (Jira Issue Panel) — Warns about past incidents and rollbacks related to the current ticket.
+2. **Butterfly Effect** (Jira Project Page — Tab 1) — Visualizes cascading delay impact across linked tickets and teams.
+3. **Ticket Courtroom** (Jira Project Page — Tab 2) — Auto-prepares a proactive "Ship vs. Don't Ship" release gate using findings from both modules, captures the human release manager's verdict, and saves it to Confluence so it feeds back into the Ghost for future releases.
+4. **MCP Release Check** (`rovo:mcp` — Optional Bonus-Prize Hook) — Exposes release readiness and historical risk checks to external AI coding agents (Claude Code, Cursor, Codex).
 
-- Runs in a Jira issue panel.
-- Searches historical Jira issues/comments and Confluence pages for overlapping work and risk signals.
-- Shows linked sources and lets users record mitigation acknowledgements.
-- Historical matches are evidence to review, not proof that the current work is affected.
+---
 
-### Butterfly Effect
+## 2. Feature Requirements
 
-- Runs on the Jira project page for a selected fix version or all project issues.
-- Follows Jira Blocks links, computes overdue and impacted work, and identifies affected owners.
-- Provides a client-side what-if delay simulation that does not write to Jira.
-- Inaccessible linked issues are omitted; partial graph data is reported.
+### 2.1 Ghost of Projects Past (Historical Risk Check)
 
-### Ticket Courtroom
+- **Location:** Jira Issue Panel (`jira:issuePanel`)
+- **Behavior:** Automatically runs when a user opens a Jira ticket (no chat window required). Searches historical Jira issues, issue comments, and Confluence pages (via Jira/Confluence APIs + Teamwork Graph API) for similar past work, rollbacks, postmortems, and previous Courtroom verdicts.
+- **Expected Input:**
+  - Active Jira issue context: `issueKey`, `summary`, `description`, `labels`, `components`.
+  - Historical project data: past Jira issues (resolved/rolled back), issue comments, and Confluence pages (incident reports & saved Courtroom verdicts).
+- **Expected Output:**
+  - Risk status badge (`Low`, `Medium`, `High` historical risk).
+  - Concise warning summary referencing past incidents (e.g., *"A similar feature was rolled back in March because customers were charged twice. Has this been fixed?"*).
+  - Clickable links to the matching source Jira tickets and Confluence pages.
+  - Actionable checklist/prompt for the developer to acknowledge or link a mitigation test.
 
-- Builds a ship case and a do-not-ship case from the current Jira dependency snapshot and Ghost history.
-- Allows a user to select Approve Release, Delay Release, or Ship with Conditions, provide rationale and target date/conditions, and save the evidence snapshot to a selected Confluence space.
-- The saved page includes release issue links and historical source links so Ghost can discover it later.
-- The app does not ingest test/QA outcomes unless they are represented in connected Jira/Confluence content.
+---
 
-### Judge tools
+### 2.2 Butterfly Effect (Dependency Blast Radius)
 
-- The optional Shopping App v2.0 seeder creates marked Jira issues, dependency links, and Confluence pages only after user activation. Repeated runs reuse records with the scenario markers.
-- The read-only Rovo MCP tools are `check_release_readiness(projectKey, fixVersion)` and `get_historical_risks(issueKey)`. External MCP exposure requires a site/org admin to enable tools per installation.
+- **Location:** Jira Project Page (`jira:projectPage` — Tab 1: *Blast Radius*)
+- **Behavior:** Reads all tickets in a selected release (`fixVersion`) or project, traverses issue links (`blocks` / `is blocked by`), checks due dates, statuses, and assignees, and highlights downstream ripple effects when an upstream ticket is delayed or at risk.
+- **Expected Input:**
+  - Selected Jira project and `fixVersion` (e.g., `Version 2.0`).
+  - Ticket fields: `status`, `dueDate`, `assignee`, `issuelinks` (`blocks` / `is blocked by`), and team/component metadata.
+  - Optional user simulation input: *"What if ticket X slips by N days?"*
+- **Expected Output:**
+  - Interactive visual dependency chain/graph showing upstream blockers and downstream impacted tickets (e.g., `Payment API (2 days late)` → `Checkout testing (Meena)` → `Version 2.0` → `Friday sale announcement (Marketing)`).
+  - Visual cascade state: impacted nodes highlight in red/amber with exact delay propagation, affected assignees, and impacted dates.
+  - Structured list of blocked items and affected owners passed to Ticket Courtroom.
 
-### Teamwork Graph
+---
 
-- Uses curated, paginated GraphQL operations for related Jira work items, linked Confluence pages and contributors, and user-to-team relationships.
-- Requires `read:graph:issue:jira`, `read:graph:page:confluence`, `read:graph:user:atlassian`, and `read:graph:team:atlassian`.
-- Graph results enrich REST evidence; empty or failed Graph lookups remain partial/unavailable and never replace or clear REST findings.
-- Verified live on `codegeist2026k.atlassian.net`: Ghost on KAN-4 displayed related Jira work KAN-8 and KAN-11 and a Confluence contributor.
+### 2.3 Ticket Courtroom (Proactive Release Gate & Memory Loop)
 
-## Sample journey
+- **Location:** Jira Project Page (`jira:projectPage` — Tab 2: *Release Courtroom*) + Rovo Agent
+- **Behavior:** Acts as a **proactive release gate** (not a blank chat window). When a release manager opens a `fixVersion`, the app automatically aggregates all tickets in that release plus findings from **Ghost of Projects Past** and **Butterfly Effect**, and uses a Rovo agent to generate a structured two-sided release brief. The human release manager renders the final verdict, which is persisted to Confluence and indexed back into the Ghost.
+- **Expected Input:**
+  - Selected `fixVersion` (all tickets in the release, their statuses, and test/QA states).
+  - Aggregated findings from **Ghost of Projects Past** (unresolved historical risks on tickets in this release).
+  - Aggregated findings from **Butterfly Effect** (active blockers, overdue items, downstream impacts).
+  - Human release manager's decision: Verdict (`Approve Release` / `Delay Release` / `Ship with Conditions`), target date (e.g., *"Delay to Monday"*), and rationale notes.
+- **Expected Output:**
+  - **Proactive Release Brief** rendered directly on the page:
+    - **"Ship" Case:** Concrete positive evidence (e.g., *"18 of 20 tickets are Done; login and cart tests passed."*).
+    - **"Don't Ship" Case:** Concrete risk evidence (e.g., *"Payment API is 2 days late; double-charge incident from March has no linked regression test."*).
+  - **Human Verdict Controls:** One-click decision actions + rationale input.
+  - **Confluence Verdict Page:** Automatically created/updated Confluence page recording the verdict, timestamp, release version, evidence snapshot, and rationale.
+  - **Closed Loop Confirmation:** The saved Confluence verdict is immediately discoverable by **Ghost of Projects Past** on future related tickets.
 
-1. A developer opens an issue about one-click payment and Ghost finds a related double-charge incident or saved release verdict.
-2. A release manager checks live overdue blockers and their dependency impact in Blast Radius.
-3. Courtroom weighs current dependency and history evidence against shipping.
-4. The release manager records a decision such as “Delay to Monday” in Confluence.
-5. Ghost can discover the saved verdict on related tickets through Confluence search.
+---
 
-## Constraints
+### 2.4 Atlassian MCP Tool Exposure (Bonus-Prize Module)
 
-- There are no hardcoded feed results; feed items derive from the current Jira/Confluence responses.
-- The seeder is the only feature that creates its explicitly described demo dataset.
-- Historical scans are capped; incomplete or unavailable results must remain visible as partial/unknown rather than being presented as a clean bill of health.
-- Teamwork Graph can be partial when individual relationships are empty or unavailable; its status and result count remain visible.
-- Test-result integrations are not implemented; do not claim app-supplied test/QA outcomes.
+- **Location:** Forge `rovo:mcp` module
+- **Behavior:** Exposes read-only release risk intelligence so developers working in IDEs (Claude Code, Cursor, Codex) can check risk without leaving their editor.
+- **Expected Input:**
+  - `check_release_readiness(projectKey, fixVersion)` — Release identifier.
+  - `get_historical_risks(issueKey)` — Ticket key.
+- **Expected Output:**
+  - Structured JSON summary containing risk level, active blockers (from Butterfly Effect), historical warnings (from Ghost), and latest Courtroom verdict link.
+
+---
+
+### 2.5 Judge Sandbox Seeder (Demo Utility)
+
+- **Location:** Settings/Utility drawer on the Jira Project Page
+- **Behavior:** Allows judges testing on a fresh demo site to seed a realistic sample dataset in one click, while keeping all app logic 100% dynamic on live Jira/Confluence data.
+- **Expected Input:**
+  - Target Jira project key and Confluence space key.
+  - User clicks **"Seed Sample Scenario (Shopping App v2.0)"**.
+- **Expected Output:**
+  - Creates ~20 realistic Jira tickets (including `fixVersion: Version 2.0`, linked `blocks` chains, overdue `Payment API`, `Add one-click payment`, `Checkout testing`, `Friday sale announcement`) and 2–3 Confluence pages (including the March double-charge incident report).
+  - Any subsequent manual edit by a judge (changing a due date, resolving a blocker, adding a ticket) dynamically updates Ghost, Butterfly Effect, and Courtroom outputs.
+
+---
+
+## 3. End-to-End Golden Journey (Demo Scenario)
+
+1. **Historical Warning (Ghost):** Ravi opens Jira ticket **"Add one-click payment"**. The Ghost panel immediately warns: *"A similar feature was rolled back in March because customers were charged twice. See the incident report. Has this been fixed?"*
+2. **Blast Radius (Butterfly Effect):** The release manager opens the project page for **"Version 2.0: new checkout"**. **"Payment API"** is 2 days late; the graph turns red step-by-step showing it blocks **"Checkout testing" (Meena)** → **"Version 2.0"** → **"Friday sale announcement" (Marketing)**.
+3. **Release Gate (Ticket Courtroom):** On the Courtroom tab, the **Ship** case cites 18/20 tickets Done and passing login/cart tests; the **Don't Ship** case cites the late Payment API and missing double-charge regression test.
+4. **Human Verdict & Loop Closure:** The release manager chooses **"Delay to Monday"** and saves. The app creates a Confluence verdict page. Opening a related payment ticket immediately surfaces this new verdict in **Ghost of Projects Past**.
+
+---
+
+## 4. Technical & Hackathon Constraints
+
+- **Platform:** Atlassian Forge (UI Kit / Custom UI, Jira & Confluence REST APIs, Forge KVS for lightweight state).
+- **AI & Context Stack:**
+  - Use **Teamwork Graph API** (preview, no allowlisting required) + **Rovo Agent** (enabled on judges' test sites).
+  - **Avoid `@forge/llm`** unless billing is explicitly attached (no free hackathon credits for Forge LLMs).
+- **Dynamic Data Only:** Zero hardcoded demo paths—all UI views must compute live from Jira/Confluence APIs so judges can modify tickets and see real-time changes.
+- **Submission Notes for Judges:**
+  - Explicitly note that **MCP tools** need to be toggled on in app settings to test the `rovo:mcp` capability.
+  - Include instructions for the one-click **Seed Sample Scenario** utility for quick verification on a fresh sandbox.
+
+---
+
+## 5. Implementation status
+
+Sections 1-4 above are the original requirements, kept unchanged. This section records what the integrated app in `release-verdict/` implements today. See `release-verdict/SPEC.md` for module and data-flow detail. Jira, Confluence, and Teamwork Graph requests run as the current user, and all project and issue data is read live.
+
+| Req | Status | Notes |
+| --- | --- | --- |
+| 2.1 Ghost of Projects Past | Implemented | `jira:issuePanel` scans same-project Jira history and Confluence pages. Teamwork Graph enriches findings with related Jira work (with assignee) and linked Confluence pages and contributors. Blueprint pages such as "Template - Meeting notes" are excluded, and snippets end on a word boundary with an ellipsis. Matches are "evidence to review, not proof that the current work is affected." A developer mitigation note is stored as a Jira issue property. A scan that cannot finish reports `UNKNOWN`, never a clean bill of health. |
+| 2.2 Butterfly Effect | Implemented | Project page. Follows Blocks links, reports late issues, late blockers (late issues that still block open work), impacted issues, and affected owners. Unassigned work is reported separately and never counted as an owner. The what-if simulation is read-only. Inaccessible links are omitted and reported as a partial graph. Teamwork Graph team lookups are best effort: empty or failed lookups show a partial status with the reason while the REST cascade stays visible. |
+| 2.3 Ticket Courtroom | Implemented, with differences | The Ship and Don't Ship cases are built deterministically from live Jira and Ghost evidence, not by a Rovo agent. Ship lists positive evidence only and Don't Ship lists negative evidence only. Neutral limits are shown as caveats. A verdict is saved as a new Confluence page in a user-selected space that Ghost can later discover. Existing pages are not updated. |
+| 2.4 MCP tools | Implemented | `rovo:mcp` exposes read-only `check_release_readiness` and `get_historical_risks`. A site or org admin must enable external MCP access per installation. |
+| 2.5 Judge seeder | Implemented, with differences | Lives in the Tools view of the project page, not a settings drawer. It runs only on explicit user action, creates marked Shopping App v2.0 issues and Confluence pages, and reuses marked records on repeat runs. The Confluence space is chosen from the user's accessible spaces. |
+
+### Known gaps and limits
+
+- Test and QA results are not available to the app. The "tests passed" example in 2.3 and in the golden journey cannot be produced unless that evidence is present in connected Jira or Confluence content. The app shows a caveat instead of claiming it.
+- Release-level historical scans cover at most ten issues per request. Larger releases show a partial warning with exact counts (for example, 10 of 27 issues scanned).
+- The Ghost panel does not prompt the developer to link a mitigation test; it records a free-text mitigation note.
+- The standalone apps under `apps/` are separate installations. Installing the standalone Ghost app next to `release-verdict` adds a second Ghost panel on each issue. Judges should install only the integrated app.
