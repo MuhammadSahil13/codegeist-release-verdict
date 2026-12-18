@@ -12,6 +12,7 @@ const scan = (issueKey, riskLevel, overrides = {}) => ({
     riskLevel,
     headline: `${riskLevel} historical risk`,
     confluenceStatus: 'ok',
+    teamworkGraph: { status: 'ready', errors: [] },
     findings: [],
     ...overrides,
   },
@@ -39,6 +40,31 @@ test('HistoricalRisk contract reports partial scans and unknown Confluence evide
   assert.equal(result.status, 'partial');
   assert.equal(result.highestRisk.riskLevel, 'UNKNOWN');
   assert.equal(result.failedCount, 1);
+});
+
+test('HistoricalRisk contract does not report low risk when Jira history search failed', () => {
+  const result = buildHistoricalRiskContract([
+    scan('KAN-3', 'LOW'),
+    scan('KAN-4', 'LOW', { jiraStatus: 'unavailable (HTTP 403)' }),
+  ], 2);
+
+  assert.equal(result.status, 'partial');
+  assert.equal(result.highestRisk.riskLevel, 'UNKNOWN');
+  assert.equal(result.highestRisk.issueKey, 'KAN-4');
+  assert.equal(result.highestRisk.jiraStatus, 'unavailable (HTTP 403)');
+});
+
+test('HistoricalRisk contract keeps low risk unknown when Teamwork Graph is partial', () => {
+  const result = buildHistoricalRiskContract([
+    scan('KAN-5', 'LOW', {
+      teamworkGraph: { status: 'partial', sourceCount: 2, errors: ['No graph rows returned.'] },
+    }),
+  ], 1);
+
+  assert.equal(result.status, 'partial');
+  assert.equal(result.highestRisk.riskLevel, 'UNKNOWN');
+  assert.equal(result.teamworkGraphSourceCount, 2);
+  assert.deepEqual(result.teamworkGraphErrors, ['No graph rows returned.']);
 });
 
 test('HistoricalRisk contract exposes a graceful unavailable stub', () => {

@@ -19,8 +19,11 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
-import { defaultVersion } from '../blast-radius/jira-data.mjs';
 import { courtroomRiskBadge } from '../dashboard/risk.mjs';
+import {
+  dashboardVersionSelection,
+  releaseFeedState,
+} from '../dashboard/presentation.mjs';
 import { BlastRadiusPanel } from './blast-radius';
 
 const panelStyle = xcss({
@@ -32,15 +35,80 @@ const panelStyle = xcss({
   padding: 'space.200',
 });
 
-const storyIconStyle = xcss({
-  backgroundColor: 'elevation.surface.sunken',
+const storyButtonStyle = xcss({
+  backgroundColor: 'elevation.surface',
   borderColor: 'color.border',
   borderStyle: 'solid',
   borderWidth: 'border.width',
+  borderRadius: 'radius.small',
+  padding: 'space.100',
+  width: '180px',
+  maxWidth: '100%',
+  ':hover': {
+    backgroundColor: 'color.background.neutral.subtle.hovered',
+  },
+  ':active': {
+    backgroundColor: 'color.background.neutral.subtle.pressed',
+  },
+});
+
+const storyOuterRingStyle = xcss({
+  backgroundColor: 'color.background.accent.purple.subtle',
+  borderRadius: 'radius.full',
+  padding: 'space.025',
+  width: '56px',
+  height: '56px',
+});
+
+const storyInnerRingStyle = xcss({
+  backgroundColor: 'color.background.accent.blue.subtle',
+  borderRadius: 'radius.full',
+  padding: 'space.025',
+  width: '100%',
+  height: '100%',
+});
+
+const storyCenterStyle = xcss({
+  backgroundColor: 'elevation.surface',
   borderRadius: 'radius.full',
   padding: 'space.100',
-  width: '48px',
-  height: '48px',
+  textAlign: 'center',
+  width: '100%',
+  height: '100%',
+});
+
+const riskDotStyle = xcss({
+  borderRadius: 'radius.full',
+  width: '8px',
+  height: '8px',
+});
+
+const skeletonLineStyle = xcss({
+  backgroundColor: 'color.background.neutral.subtle',
+  borderRadius: 'radius.small',
+  height: '14px',
+  width: '100%',
+});
+
+const skeletonMediumLineStyle = xcss({
+  backgroundColor: 'color.background.neutral.subtle',
+  borderRadius: 'radius.small',
+  height: '14px',
+  width: '72%',
+});
+
+const skeletonShortLineStyle = xcss({
+  backgroundColor: 'color.background.neutral.subtle',
+  borderRadius: 'radius.small',
+  height: '14px',
+  width: '45%',
+});
+
+const alertCountSkeletonStyle = xcss({
+  backgroundColor: 'color.background.neutral.subtle',
+  borderRadius: 'radius.small',
+  height: '12px',
+  width: '20px',
 });
 
 const moduleCards = [
@@ -93,6 +161,40 @@ function riskAppearance(level) {
   return 'success';
 }
 
+function riskDotColor(level) {
+  if (level === 'HIGH') return 'color.background.accent.red.bolder';
+  if (level === 'MEDIUM' || level === 'UNKNOWN') return 'color.background.accent.orange.bolder';
+  return 'color.background.accent.green.bolder';
+}
+
+function StoryRing({ glyph }) {
+  return (
+    <Box xcss={storyOuterRingStyle}>
+      <Box xcss={storyInnerRingStyle}>
+        <Box xcss={storyCenterStyle}>
+          <Icon glyph={glyph} label="" size="medium" />
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+function FeedSkeleton() {
+  return (
+    <Stack space="space.100">
+      {[0, 1, 2].map((item) => (
+        <Box key={`feed-skeleton-${item}`} xcss={panelStyle}>
+          <Stack space="space.100">
+            <Box backgroundColor="color.background.neutral.subtle" xcss={skeletonShortLineStyle} />
+            <Box backgroundColor="color.background.neutral.subtle" xcss={skeletonMediumLineStyle} />
+            <Box backgroundColor="color.background.neutral.subtle" xcss={skeletonLineStyle} />
+          </Stack>
+        </Box>
+      ))}
+    </Stack>
+  );
+}
+
 function formatRefreshTime(value) {
   if (!value) return '';
   const date = new Date(value);
@@ -104,17 +206,19 @@ function historicalStatus(contract, loading) {
   if (!contract || contract.status === 'unavailable') return 'HistoricalRisk unavailable';
   if (contract.status === 'empty') return 'No release issues to scan';
   const highest = contract.highestRisk;
-  if (!highest) return 'No historical matches returned';
+  if (!highest) return contract.status === 'partial'
+    ? 'Historical scan incomplete'
+    : 'No historical matches returned';
   const coverage = `${contract.scannedCount}/${contract.requestedCount} issues`;
-  return `${highest.riskLevel} · ${highest.issueKey} · ${coverage}`;
+  return `${highest.riskLevel} | ${highest.issueKey} | ${coverage}`;
 }
 
 function verdictStatus(verdict, loading, doneCount, releaseCount) {
-  if (loading) return `${doneCount}/${releaseCount} Done · checking Confluence`;
-  if (verdict?.status === 'saved') return `Verdict saved · ${verdict.title}`;
-  if (verdict?.status === 'unavailable') return `${doneCount}/${releaseCount} Done · Confluence unavailable`;
-  if (verdict?.status === 'no-release') return `${doneCount}/${releaseCount} Done · select a release`;
-  return `${doneCount}/${releaseCount} Done · verdict pending`;
+  if (loading) return `${doneCount}/${releaseCount} Done | checking Confluence`;
+  if (verdict?.status === 'saved') return `Verdict saved | ${verdict.title}`;
+  if (verdict?.status === 'unavailable') return `${doneCount}/${releaseCount} Done | Confluence unavailable`;
+  if (verdict?.status === 'no-release') return `${doneCount}/${releaseCount} Done | select a release`;
+  return `${doneCount}/${releaseCount} Done | verdict pending`;
 }
 
 function HistoricalRiskPanel({ contract, loading, siteUrl }) {
@@ -130,9 +234,17 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
   if (!contract || contract.status === 'unavailable') {
     const message = contract?.errors?.[0]?.message || 'The HistoricalRisk provider is not ready.';
     return (
-      <SectionMessage appearance="information" title="HistoricalRisk is unavailable">
-        <Text>{message} The issue-level Ghost panel remains available on Jira tickets.</Text>
-      </SectionMessage>
+      <Stack space="space.100">
+        <SectionMessage appearance="information" title="HistoricalRisk is unavailable">
+          <Text>
+            {message} The issue-level Ghost panel remains available on Jira tickets.
+            Historical matches are evidence to review, not proof that the current work is affected.
+          </Text>
+        </SectionMessage>
+        <SectionMessage appearance="warning" title="Teamwork Graph unavailable/partial">
+          <Text>Historical results are not inferred from empty graph results.</Text>
+        </SectionMessage>
+      </Stack>
     );
   }
 
@@ -150,6 +262,26 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
           </Text>
         </SectionMessage>
       ) : null}
+      <SectionMessage
+        appearance={contract.teamworkGraphStatus === 'ready' ? 'information' : 'warning'}
+        title={contract.teamworkGraphStatus === 'ready'
+          ? 'Teamwork Graph enrichment is available'
+          : contract.teamworkGraphStatus === 'partial'
+            ? 'Teamwork Graph enrichment is partial'
+            : 'Teamwork Graph unavailable'}
+      >
+        <Text>
+          {contract.teamworkGraphStatus === 'ready'
+            ? `${contract.teamworkGraphSourceCount} related graph source(s) loaded.`
+            : `${contract.teamworkGraphSourceCount || 0} related graph source(s) loaded; some lookups were empty or unavailable. Jira and Confluence results remain available.`}
+          {' '}Historical matches are evidence to review, not proof that the current work is affected.
+        </Text>
+      </SectionMessage>
+      {contract.teamworkGraphErrors?.map((message) => (
+        <SectionMessage key={message} appearance="warning" title="Teamwork Graph query warning">
+          <Text>{message}</Text>
+        </SectionMessage>
+      ))}
       {contract.highestRisk ? (
         <Box xcss={panelStyle}>
           <Stack space="space.100">
@@ -184,10 +316,37 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
                   ? <Link href={finding.url} openNewTab>{finding.title}</Link>
                   : <Text>{finding.title}</Text>}
                 <Text>{finding.snippet}</Text>
+                {finding.teamworkGraph?.relatedJiraWorkItems?.map((item) => (
+                  item.url
+                    ? (
+                      <Link key={`${scan.issueKey}-${item.key}`} href={item.url} openNewTab>
+                        Related Jira work: {item.key} | {item.summary}
+                        {item.assignee ? ` | Assignee: ${item.assignee}` : ''}
+                      </Link>
+                    )
+                    : <Text key={`${scan.issueKey}-${item.key}`}>Related Jira work: {item.key} | {item.summary}</Text>
+                ))}
+                {finding.teamworkGraph?.linkedConfluencePages?.map((page) => (
+                  page.url
+                    ? <Link key={`${scan.issueKey}-${page.title}`} href={page.url} openNewTab>Linked Confluence page: {page.title}</Link>
+                    : <Text key={`${scan.issueKey}-${page.title}`}>Linked Confluence page: {page.title}</Text>
+                ))}
+                {finding.teamworkGraph?.contributors?.length ? (
+                  <Text>Contributors: {finding.teamworkGraph.contributors.join(', ')}</Text>
+                ) : null}
               </Inline>
             ))}
+            {scan.teamworkGraphStatus !== 'ready' ? (
+              <Text>
+                Teamwork Graph {scan.teamworkGraphStatus === 'partial' ? 'partial' : 'unavailable'} for {scan.issueKey};
+                {` ${scan.teamworkGraphSourceCount || 0} related source(s) loaded; REST history is retained.`}
+              </Text>
+            ) : null}
             {scan.confluenceStatus !== 'ok' ? (
               <Text>Confluence results incomplete: {scan.confluenceStatus}</Text>
+            ) : null}
+            {scan.jiraStatus !== 'ok' ? (
+              <Text>Jira history results incomplete: {scan.jiraStatus}</Text>
             ) : null}
           </Stack>
         </Box>
@@ -351,9 +510,9 @@ function CourtroomPanel({
               />
               <Select
                 inputId="courtroom-space"
-                options={spaces.map((space) => listOption(`${space.name} (${space.key})`, space.key))}
+                options={spaces.map((space) => listOption(space.name, space.key))}
                 value={spaces.find((space) => space.key === spaceKey)
-                  ? listOption(`${spaces.find((space) => space.key === spaceKey).name} (${spaceKey})`, spaceKey)
+                  ? listOption(spaces.find((space) => space.key === spaceKey).name, spaceKey)
                   : null}
                 onChange={(option) => setSpaceKey(option?.value || '')}
               />
@@ -449,9 +608,9 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount }
         <Select
           inputId="seeder-space"
           isDisabled={loadingSpaces || !spaces.length}
-          options={spaces.map((space) => listOption(`${space.name} (${space.key})`, space.key))}
+          options={spaces.map((space) => listOption(space.name, space.key))}
           value={spaces.find((space) => space.key === spaceKey)
-            ? listOption(`${spaces.find((space) => space.key === spaceKey).name} (${spaceKey})`, spaceKey)
+            ? listOption(spaces.find((space) => space.key === spaceKey).name, spaceKey)
             : null}
           onChange={(option) => setSpaceKey(option?.value || '')}
         />
@@ -521,9 +680,7 @@ function Dashboard() {
     try {
       const availableVersions = await invoke('listBlastRadiusVersions', { projectKey: key });
       if (requestId !== requestSequence.current) return;
-      const selectedId = selectedVersionId === undefined
-        ? defaultVersion(availableVersions)
-        : selectedVersionId;
+      const selectedId = dashboardVersionSelection(availableVersions, selectedVersionId);
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const currentGraph = await invoke('loadBlastRadius', {
         projectKey: key,
@@ -543,7 +700,10 @@ function Dashboard() {
         .map((issue) => issue.key);
       setHistoryLoading(true);
       setVerdictLoading(true);
-      const historyRequest = invoke('getReleaseHistoricalRisk', { issueKeys })
+      const historyRequest = invoke('getReleaseHistoricalRisk', {
+        issueKeys,
+        versionName: currentGraph.fixVersion || '',
+      })
         .catch((requestError) => unavailableRisk(requestError?.message || 'HistoricalRisk request failed.'));
       const verdictRequest = invoke('getSavedReleaseVerdict', {
         projectKey: key,
@@ -657,6 +817,16 @@ function Dashboard() {
       issueKey: '',
     }] : []),
   ].sort((left, right) => right.priority - left.priority || left.title.localeCompare(right.title));
+  const feedState = releaseFeedState({
+    loading,
+    historyLoading,
+    verdictLoading,
+    hasItems: feedItems.length > 0,
+    historicalStatus: historicalRisk?.status,
+    verdictStatus: verdict?.status,
+    graphPartial: Boolean(graph?.partial || graph?.limited),
+    dataUnavailable: Boolean(error),
+  });
   const [searchText, setSearchText] = useState('');
   const normalizedSearch = searchText.trim().toLowerCase();
   const searchResults = normalizedSearch
@@ -699,9 +869,11 @@ function Dashboard() {
       historyLoading,
       error,
     }),
-    'judge-tools': 'UNKNOWN',
+    'judge-tools': graph ? 'READY' : 'UNKNOWN',
   };
-  const alertCount = feedItems.filter((item) => item.priority >= 2).length;
+  const alertCount = feedState === 'loading'
+    ? null
+    : feedItems.filter((item) => item.priority >= 2).length;
 
   const statuses = {
     butterfly: loading
@@ -712,7 +884,7 @@ function Dashboard() {
     ghost: historicalStatus(historicalRisk, historyLoading),
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),
     'judge-tools': graph
-      ? `${releaseCount} live issues - seeder ready - 2 MCP tools`
+      ? `Seeder and 2 read-only MCP tools ready · ${releaseCount} live issues`
       : 'Waiting for live Jira data',
   };
 
@@ -735,10 +907,15 @@ function Dashboard() {
           </Lozenge>
           <Button
             appearance="subtle"
-            isDisabled={!alertCount}
+            isDisabled={feedState === 'loading' || !alertCount}
             onClick={() => setActivePanel(feedItems[0]?.module || 'courtroom')}
           >
-            Alerts {alertCount}
+            {feedState === 'loading' ? (
+              <Inline space="space.050" alignBlock="center">
+                <Text>Alerts</Text>
+                <Box backgroundColor="color.background.neutral.subtle" xcss={alertCountSkeletonStyle} />
+              </Inline>
+            ) : `Alerts ${alertCount}`}
           </Button>
           <Icon glyph="person" label="Current Jira user" size="medium" />
         </Inline>
@@ -769,19 +946,24 @@ function Dashboard() {
         </Button>
       </Inline>
 
-      <Inline space="space.100" alignBlock="center" shouldWrap>
+      <Inline space="space.100" alignBlock="start" shouldWrap>
         {moduleCards.map((card) => (
-          <Pressable key={`story-${card.id}`} onClick={() => setActivePanel(card.id)}>
+          <Pressable
+            key={`story-${card.id}`}
+            xcss={storyButtonStyle}
+            onClick={() => setActivePanel(card.id)}
+          >
             <Stack space="space.050" alignInline="center">
-              <Box xcss={storyIconStyle}>
-                <Icon glyph={card.glyph} label={`${card.title} module`} size="medium" />
-              </Box>
+              <StoryRing glyph={card.glyph} />
               <Heading size="xsmall">{card.title}</Heading>
               <Text color="color.text.subtle">{card.name}</Text>
-              <Lozenge appearance={riskAppearance(storyRisk[card.id])}>
-                {storyRisk[card.id]}
-              </Lozenge>
-              <Text>{statuses[card.id]}</Text>
+              <Inline space="space.050" alignBlock="center">
+                <Box backgroundColor={riskDotColor(storyRisk[card.id])} xcss={riskDotStyle} />
+                <Lozenge appearance={riskAppearance(storyRisk[card.id])}>
+                  {storyRisk[card.id]}
+                </Lozenge>
+              </Inline>
+              <Text color="color.text.subtle">{statuses[card.id]}</Text>
             </Stack>
           </Pressable>
         ))}
@@ -789,15 +971,17 @@ function Dashboard() {
 
       <Inline space="space.100" shouldWrap>
         {[
-          ['home', 'Home'],
-          ['butterfly', 'Blast'],
-          ['ghost', 'Ghost'],
-          ['courtroom', 'Court'],
-          ['judge-tools', 'Tools'],
-        ].map(([key, label]) => (
+          ['home', 'Home', 'home'],
+          ['butterfly', 'Blast', 'project'],
+          ['ghost', 'Ghost', 'warning'],
+          ['courtroom', 'Court', 'release'],
+          ['judge-tools', 'Tools', 'tools'],
+        ].map(([key, label, glyph]) => (
           <Button
             key={`nav-${key}`}
-            appearance={activePanel === key ? 'primary' : 'subtle'}
+            appearance={activePanel === key || (key === 'home' && !activePanel) ? 'primary' : 'subtle'}
+            isSelected={activePanel === key || (key === 'home' && !activePanel)}
+            iconBefore={glyph}
             onClick={() => setActivePanel(key === 'home' ? '' : key)}
           >
             {label}
@@ -824,7 +1008,33 @@ function Dashboard() {
       {!activePanel && !normalizedSearch ? (
         <Stack space="space.150">
           <Heading size="medium">Release feed</Heading>
-          {feedItems.length ? feedItems.map((item) => (
+          {feedState === 'loading' ? (
+            <Box role="status">
+              <Stack space="space.100">
+                <Text>Scanning live Ghost history and release alerts...</Text>
+                <FeedSkeleton />
+              </Stack>
+            </Box>
+          ) : null}
+          {feedState === 'unavailable' ? (
+            <SectionMessage appearance="warning" title="Some release alert evidence is unavailable">
+              <Text>
+                {historicalRisk?.errors?.[0]?.message
+                  || verdict?.message
+                  || error
+                  || 'Refresh the live data and inspect the module status before treating the feed as complete.'}
+              </Text>
+            </SectionMessage>
+          ) : null}
+          {feedState === 'partial' ? (
+            <SectionMessage appearance="warning" title="Release alerts are based on partial evidence">
+              <Text>
+                Some live Jira or Ghost history could not be scanned. Review the warnings before treating
+                an empty feed as a clean release.
+              </Text>
+            </SectionMessage>
+          ) : null}
+          {feedState !== 'loading' && feedItems.length ? feedItems.map((item) => (
             <Pressable key={item.id} onClick={() => setActivePanel(item.module)}>
               <Box xcss={panelStyle}>
                 <Stack space="space.100">
@@ -841,14 +1051,14 @@ function Dashboard() {
                 </Stack>
               </Box>
             </Pressable>
-          )) : (
+          )) : feedState === 'empty' ? (
             <SectionMessage appearance="information" title="No release alerts in the current live data">
               <Text>
                 No overdue blockers, medium/high historical findings, or pending verdicts were
                 returned for this project selection.
               </Text>
             </SectionMessage>
-          )}
+          ) : null}
         </Stack>
       ) : null}
 

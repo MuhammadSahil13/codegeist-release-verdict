@@ -1,6 +1,7 @@
 import api, { route } from '@forge/api';
 import { computeBlastRadius } from './graph.mjs';
 import { readGraph, readVersions } from './jira-data.mjs';
+import { enrichAffectedOwnersWithTeams } from '../teamwork-graph.mjs';
 
 async function jira(action, params) {
   const viewer = api.asUser();
@@ -19,9 +20,21 @@ export function listBlastRadiusVersions(projectKey) {
   return readVersions(jira, projectKey);
 }
 
-export async function loadBlastRadius({ projectKey, versionId, siteUrl, timeZone }) {
+export async function loadBlastRadius({
+  projectKey,
+  versionId,
+  siteUrl,
+  timeZone,
+  includeTeamworkGraph = false,
+}) {
   const versions = versionId ? await listBlastRadiusVersions(projectKey) : [];
-  return readGraph(jira, { projectKey, versionId, versions, siteUrl, timeZone });
+  const graph = await readGraph(jira, { projectKey, versionId, versions, siteUrl, timeZone });
+  if (includeTeamworkGraph) {
+    const affectedOwners = computeBlastRadius(graph).findings.affectedOwners;
+    const enrichment = await enrichAffectedOwnersWithTeams(affectedOwners);
+    graph.teamworkGraph = { ...enrichment.status, owners: enrichment.owners };
+  }
+  return graph;
 }
 
 // Shared caller-authorized Jira data adapter for project-page, Courtroom, and MCP flows.

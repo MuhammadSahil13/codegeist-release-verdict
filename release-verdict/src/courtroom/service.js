@@ -15,7 +15,13 @@ export async function listCourtroomVersions(projectKey) {
   return listBlastRadiusVersions(projectKey);
 }
 
-export async function loadCourtroomSnapshot({ projectKey, versionId, siteUrl = '', timeZone }) {
+export async function loadCourtroomSnapshot({
+  projectKey,
+  versionId,
+  siteUrl = '',
+  cloudId = '',
+  timeZone,
+}) {
   if (!isProjectKey(projectKey)) throw new Error('Enter a valid Jira project key.');
   const selectedVersionId = normalizeVersionId(versionId);
   const versions = await listCourtroomVersions(projectKey);
@@ -31,14 +37,24 @@ export async function loadCourtroomSnapshot({ projectKey, versionId, siteUrl = '
   });
   const blast = computeBlastRadius(graph);
   const issueKeys = graph.nodes.filter((issue) => issue.inRelease).map((issue) => issue.key);
-  const historicalRisk = await collectReleaseHistoricalRisk(issueKeys, siteUrl);
+  const historicalRisk = await collectReleaseHistoricalRisk(issueKeys, siteUrl, {
+    versionName: graph.fixVersion || '',
+    cloudId,
+  });
   const history = historicalFindingsForCourtroom(historicalRisk);
   const snapshot = { graph, blast, history, historicalRisk };
   return { ...snapshot, cases: buildCourtroomCases(snapshot) };
 }
 
-export async function saveCourtroomVerdict({ projectKey, versionId, siteUrl, timeZone, ...decision }) {
-  const snapshot = await loadCourtroomSnapshot({ projectKey, versionId, siteUrl, timeZone });
+export async function saveCourtroomVerdict({
+  projectKey,
+  versionId,
+  siteUrl,
+  cloudId,
+  timeZone,
+  ...decision
+}) {
+  const snapshot = await loadCourtroomSnapshot({ projectKey, versionId, siteUrl, cloudId, timeZone });
   return publishVerdict({ snapshot, siteUrl, ...decision });
 }
 

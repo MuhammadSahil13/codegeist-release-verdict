@@ -2,6 +2,8 @@
 
 This is the integrated Forge app submitted to Codegeist. Its Jira project page combines a live release feed, Butterfly Effect dependency analysis, Ghost historical risk, Courtroom verdict capture, and judge tools. Ghost also remains available in a Jira issue panel.
 
+Historical matches are evidence to review, not proof that the current work is affected.
+
 See the repository [README](../README.md) and this app's [SPEC](SPEC.md) for the judge workflow, contracts, and limits.
 
 ## Requirements
@@ -52,8 +54,16 @@ the keyboard-friendly list link back to Jira.
 The MCP actions `check_release_readiness` and `get_historical_risks` are
 read-only. Third-party MCP access is disabled by default; enable tools per
 installation in Atlassian Administration. Release history scans are limited to
-ten issues per request, and the app does not ingest test/QA outcomes or use
-Teamwork Graph.
+ten issues per request, and the app does not ingest test/QA outcomes.
+
+Teamwork Graph uses curated, paginated GraphQL queries as the current user to
+enrich Ghost matches with related Jira work, linked Confluence pages and
+contributors, and Butterfly owners with team relationships. The app requires
+`read:graph:issue:jira`, `read:graph:page:confluence`,
+`read:graph:user:atlassian`, and `read:graph:team:atlassian`. Partial or empty
+Graph lookups are called out in the UI; Jira/Confluence REST evidence remains
+available. Live KAN verification showed KAN-4 related work KAN-8 and KAN-11
+and a Confluence contributor.
 
 Run `npm ci --legacy-peer-deps`, `npm run lint` and `npm test` from this app
 directory. The tests cover T1–T7 from the PRD against fixtures, plus Jira

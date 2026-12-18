@@ -13,12 +13,12 @@ The standalone apps are not required to use the integrated submission. Each inst
 ## What the integrated app does
 
 - Reads Jira issues and Blocks links as the viewing user, computes overdue blockers and downstream impact, and supports a browser-only what-if simulation.
-- Scans Jira and Confluence history for risk signals and displays source links and mitigation notes.
+- Scans Jira and Confluence history for risk signals and displays source links and mitigation notes. Historical matches are evidence to review, not proof that the current work is affected.
 - Builds a two-sided release brief and saves the chosen verdict, rationale, and evidence snapshot to an accessible Confluence space.
 - Can seed a marked Shopping App v2.0 scenario of Jira issues, dependencies, and Confluence pages. It reuses existing records carrying its scenario markers.
 - Exposes read-only `check_release_readiness` and `get_historical_risks` Rovo MCP tools.
 
-Current limitations: Jira has no app-supplied test or QA result data; release-history scans are capped at ten issues per request; the seeder creates sample records only when explicitly activated. Teamwork Graph is not used or claimed.
+Teamwork Graph enrichment is implemented with current-user authorization and granular read scopes. It adds related Jira work items, linked Confluence pages/contributors, and affected teams where available; empty or failed lookups remain visibly partial while Jira/Confluence REST findings are retained. A live KAN check for KAN-4 returned related work items KAN-8 and KAN-11 and a Confluence page contributor. Jira has no app-supplied test or QA result data; release-history scans are capped at ten issues per request; the seeder creates sample records only when explicitly activated.
 
 ## Judge demo
 
@@ -26,7 +26,7 @@ Current limitations: Jira has no app-supplied test or QA result data; release-hi
 2. Open a Jira project and select the **Release Verdict** page.
 3. Use the release selector or choose **All project issues**. The home feed and module cards are calculated from the live data available to the viewer.
 4. Open **Blast** to inspect dependencies and simulate a slip; simulations do not edit Jira.
-5. Open **Ghost** to review Jira and Confluence findings on the selected release issues. Open Ghost directly on a ticket to scan that ticket.
+5. Open **Ghost** to review Jira and Confluence findings on the selected release issues. Historical matches are evidence to review, not proof that the current work is affected. Open Ghost directly on a ticket to scan that ticket.
 6. Open **Court** to choose a decision and save the evidence and rationale to a Confluence space.
 7. Open **Tools** to seed Shopping App v2.0 on a test project. The tool reuses marked issues/pages on repeat runs; it does not overwrite existing user content.
 8. Rovo MCP exposes the two read-only tools. External MCP access is disabled by default; a site or org administrator must enable the tools for each app installation in Atlassian Administration.

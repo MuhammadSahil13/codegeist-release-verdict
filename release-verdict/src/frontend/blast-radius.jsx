@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Box, Button, ButtonGroup, Heading, Inline, Label, Link, Lozenge, SectionMessage,
+  Box, Button, ButtonGroup, Heading, Icon, Inline, Label, Link, Lozenge, SectionMessage,
   Select, Spinner, Stack, Tabs, TabList, Tab, TabPanel, Text, Textfield, xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -11,16 +11,24 @@ const lateCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.b
 const impactedCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.warning' });
 const simulatedCard = xcss({ ...cardBase, borderStyle: 'dashed', borderColor: 'color.border.information' });
 const byState = { late: lateCard, impacted: impactedCard, neutral: card };
+const compactCardBase = { ...cardBase, width: '240px', maxWidth: '100%' };
+const compactCard = xcss({ ...compactCardBase, borderStyle: 'solid', borderColor: 'color.border' });
+const compactLateCard = xcss({ ...compactCardBase, borderStyle: 'solid', borderColor: 'color.border.danger' });
+const compactImpactedCard = xcss({ ...compactCardBase, borderStyle: 'solid', borderColor: 'color.border.warning' });
+const compactSimulatedCard = xcss({ ...compactCardBase, borderStyle: 'dashed', borderColor: 'color.border.information' });
+const compactByState = { late: compactLateCard, impacted: compactImpactedCard, neutral: compactCard };
 const states = { late: 'removed', impacted: 'moved', neutral: 'default' };
 const changeLabel = (item) => item.done ? 'Done'
   : item.state === 'late' ? item.simulated ? `Simulated +${item.simulated} days` : `${item.daysLate} days late`
     : item.state === 'impacted' ? (item.impactedDate ? `Impacted: ${item.impactedDate}` : 'Blocked: no date')
       : item.absorbedSlack ? `${item.absorbedSlack} days of delay absorbed` : 'No projected delay';
-function IssueCard({ issue, baseline, critical, inspect, siteUrl }) {
+function IssueCard({ issue, baseline, critical, inspect, siteUrl, compact = false }) {
   const changed = baseline && (baseline.state !== issue.state || baseline.impactedDate !== issue.impactedDate);
   return (
     <Box
-      xcss={changed ? simulatedCard : byState[issue.state]}
+      xcss={compact
+        ? changed ? compactSimulatedCard : compactByState[issue.state]
+        : changed ? simulatedCard : byState[issue.state]}
       role="article"
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter') inspect(issue.key); }}
@@ -32,12 +40,18 @@ function IssueCard({ issue, baseline, critical, inspect, siteUrl }) {
           {changed ? <Lozenge appearance="new">Simulated change</Lozenge> : null}
           {critical ? <Lozenge appearance="inprogress">Critical chain</Lozenge> : null}
         </Inline>
-        <Text>{issue.assignee} | {issue.status} | Due: {issue.plannedDate ?? 'No date'}</Text>
+        <Text>
+          {compact
+            ? `${issue.status} | Due: ${issue.plannedDate ?? 'No date'}`
+            : `${issue.assignee} | ${issue.status} | Due: ${issue.plannedDate ?? 'No date'}`}
+        </Text>
         {changed ? <Text>Live: {baseline.impactedDate ?? baseline.plannedDate ?? 'No date'} {'->'} Simulated: {issue.impactedDate ?? issue.plannedDate ?? 'No date'}</Text> : null}
-        {issue.upstream.length ? <Text>Blocked by: {issue.upstream.join(', ')}</Text> : null}
-        {issue.downstream.length ? <Text>Blocks: {issue.downstream.join(', ')}</Text> : null}
-        {!issue.inRelease ? <Text>Outside selection</Text> : null}
-        <Button appearance="subtle" onClick={() => inspect(issue.key)}>Details for {issue.key}</Button>
+        {!compact && issue.upstream.length ? <Text>Blocked by: {issue.upstream.join(', ')}</Text> : null}
+        {!compact && issue.downstream.length ? <Text>Blocks: {issue.downstream.join(', ')}</Text> : null}
+        {!compact && !issue.inRelease ? <Text>Outside selection</Text> : null}
+        <Button appearance="subtle" spacing="compact" onClick={() => inspect(issue.key)}>
+          {compact ? `Details: ${issue.key}` : `Details for ${issue.key}`}
+        </Button>
       </Stack>
     </Box>
   );
@@ -74,9 +88,10 @@ export function BlastRadiusPanel({
   const affectedGroups = [...new Set((shown?.items ?? [])
     .filter((issue) => affectedKeys.has(issue.key)).flatMap((issue) => issue.groups))].sort();
   const pageStart = Math.floor(offset / 30) * 30;
-  const renderIssue = (issue) => (
+  const renderIssue = (issue, compact = false) => (
     <IssueCard key={issue.key} issue={issue} baseline={sim ? baseByKey.get(issue.key) : null}
-      critical={shown.findings.criticalChain.includes(issue.key)} inspect={setDetail} siteUrl={data.siteUrl} />
+      critical={shown.findings.criticalChain.includes(issue.key)} inspect={setDetail}
+      siteUrl={data.siteUrl} compact={compact} />
   );
   return (
     <Stack space="space.200">
@@ -107,7 +122,43 @@ export function BlastRadiusPanel({
                   <Text>Earliest safe release date: {shown.findings.impliedReleaseDate ?? 'No date'}
                     {shown.uncertainReleaseDate || data.partial || data.limited || shown.cycles.length ? ' (incomplete evidence)' : ''}</Text>
                 </Inline>
-                {shown.findings.affectedOwners.length ? <Text>Affected: {shown.findings.affectedOwners.map(({ name, ticketKeys }) => `${name} (${ticketKeys.join(', ')})`).join(' | ')}</Text> : null}
+                {shown.findings.affectedOwners.length ? (
+                  <Stack space="space.050">
+                    <Text>
+                      Affected: {shown.findings.affectedOwners.map(({ ownerId, name, ticketKeys }) => {
+                        const graphOwner = data.teamworkGraph?.owners?.find((owner) => owner.ownerId === ownerId);
+                        const teams = graphOwner?.teams?.map((team) => team.name).filter(Boolean) ?? [];
+                        return `${name} (${ticketKeys.join(', ')})${teams.length ? ` | Teams: ${teams.join(', ')}` : ''}`;
+                      }).join(' | ')}
+                    </Text>
+                    <Inline space="space.100" shouldWrap>
+                      {data.teamworkGraph?.owners?.flatMap((owner) => (owner.teams ?? []).map((team) => (
+                        team.url
+                          ? <Link key={`${owner.ownerId}-${team.name}`} href={team.url} openNewTab>{team.name}</Link>
+                          : <Text key={`${owner.ownerId}-${team.name}`}>{team.name}</Text>
+                      )))}
+                    </Inline>
+                  </Stack>
+                ) : null}
+                {data.teamworkGraph ? (
+                  <SectionMessage
+                    appearance={data.teamworkGraph.status === 'ready' ? 'information' : 'warning'}
+                    title={data.teamworkGraph.status === 'ready'
+                      ? 'Affected teams enriched from Teamwork Graph'
+                      : data.teamworkGraph.status === 'partial'
+                        ? 'Teamwork Graph enrichment is partial'
+                        : 'Teamwork Graph unavailable'}
+                  >
+                    <Text>
+                      {data.teamworkGraph.status === 'ready'
+                        ? `${data.teamworkGraph.sourceCount} team relationship(s) loaded.`
+                        : `${data.teamworkGraph.sourceCount} team relationship(s) loaded; Jira REST owners remain visible and empty graph results are not treated as a clean bill of health.`}
+                    </Text>
+                    {data.teamworkGraph.errors?.map((message) => (
+                      <Text key={message}>{message}</Text>
+                    ))}
+                  </SectionMessage>
+                ) : null}
                 {affectedGroups.length ? <Text>Affected components or labels: {affectedGroups.join(', ')}</Text> : null}
                 <Inline space="space.150" alignBlock="end" shouldWrap>
                   <Stack space="space.050">
@@ -149,12 +200,20 @@ export function BlastRadiusPanel({
                   : !data.edges.length ? <Text>No dependencies recorded. Add a Blocks link in Jira to build a chain.</Text> : null}
                 {layout === 'graph' && data.edges.length ? (
                   <Stack space="space.100">
-                    <Inline space="space.200" alignBlock="start" shouldWrap>
-                      {visibleLevels.map((level) => (
-                        <Stack key={level} space="space.100">
-                          <Heading size="small">{level === 0 ? 'Upstream' : `Dependency step ${level}`}</Heading>
-                          {filtered.filter((issue) => issue.level === level).map(renderIssue)}
-                        </Stack>
+                    <Inline space="space.100" alignBlock="start" shouldWrap>
+                      {visibleLevels.map((level, index) => (
+                        <Inline key={level} space="space.100" alignBlock="start">
+                          {index > 0
+                            ? <Icon glyph="arrow-right" label={`Dependency step ${level}`} />
+                            : null}
+                          <Stack space="space.100">
+                            <Heading size="small">{level === 0 ? 'Upstream' : `Dependency step ${level}`}</Heading>
+                            <Inline space="space.100" alignBlock="start" shouldWrap>
+                              {filtered.filter((issue) => issue.level === level)
+                                .map((issue) => renderIssue(issue, true))}
+                            </Inline>
+                          </Stack>
+                        </Inline>
                       ))}
                     </Inline>
                     {levels.length > 1 ? <ButtonGroup>

@@ -12,15 +12,25 @@ const isProjectKey = (value) => typeof value === 'string'
 const maxHistoricalScans = 10;
 const historicalScanConcurrency = 2;
 
-export async function collectReleaseHistoricalRisk(issueKeys, siteUrl = '') {
+export async function collectReleaseHistoricalRisk(
+  issueKeys,
+  siteUrl = '',
+  { versionName = '', cloudId = '' } = {},
+) {
   if (!Array.isArray(issueKeys) || issueKeys.some((key) => !isIssueKey(key))) {
     throw new Error('HistoricalRisk requires a list of valid Jira issue keys.');
+  }
+  if (typeof versionName !== 'string' || versionName.length > 255) {
+    throw new Error('HistoricalRisk requires a valid Jira release name.');
   }
 
   const keys = [...new Set(issueKeys.map((key) => key.toUpperCase()))];
   if (!keys.length) return buildHistoricalRiskContract([], 0);
 
   const selected = keys.slice(0, maxHistoricalScans);
+  const exclusions = versionName.trim()
+    ? { excludedIssueKeys: keys, excludedFixVersionNames: [versionName.trim()] }
+    : {};
   const results = new Array(selected.length);
   let nextIndex = 0;
   const workers = Array.from(
@@ -31,7 +41,7 @@ export async function collectReleaseHistoricalRisk(issueKeys, siteUrl = '') {
         nextIndex += 1;
         const issueKey = selected[index];
         try {
-          const data = await scanGhostHistory(issueKey, siteUrl);
+          const data = await scanGhostHistory(issueKey, siteUrl, { ...exclusions, cloudId });
           results[index] = data?.riskLevel
             ? { issueKey, data }
             : { issueKey, error: 'HistoricalRisk provider returned no risk level.' };

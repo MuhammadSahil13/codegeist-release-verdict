@@ -1,4 +1,4 @@
-const riskOrder = { UNKNOWN: 0, LOW: 1, MEDIUM: 2, HIGH: 3 };
+const riskOrder = { LOW: 1, UNKNOWN: 1.5, MEDIUM: 2, HIGH: 3 };
 
 function compactFinding(finding) {
   return {
@@ -9,6 +9,7 @@ function compactFinding(finding) {
     snippet: finding.snippet,
     url: finding.url,
     matchedRisks: finding.matchedRisks || [],
+    teamworkGraph: finding.teamworkGraph || null,
   };
 }
 
@@ -17,7 +18,7 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
   const failures = [];
 
   for (const result of results) {
-    if (result.error || !result.data || !riskOrder[result.data.riskLevel]) {
+    if (result.error || !result.data || !Object.hasOwn(riskOrder, result.data.riskLevel)) {
       failures.push({
         issueKey: result.issueKey,
         message: result.error || 'HistoricalRisk provider returned an unsupported response.',
@@ -26,7 +27,12 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
     }
 
     const data = result.data;
-    const level = data.riskLevel === 'LOW' && data.confluenceStatus !== 'ok'
+    const jiraStatus = data.jiraStatus || 'ok';
+    const confluenceStatus = data.confluenceStatus || 'unknown';
+    const teamworkGraphStatus = data.teamworkGraph?.status || 'unknown';
+    const teamworkGraphSourceCount = Number(data.teamworkGraph?.sourceCount) || 0;
+    const level = data.riskLevel === 'LOW'
+      && (jiraStatus !== 'ok' || confluenceStatus !== 'ok' || teamworkGraphStatus !== 'ready')
       ? 'UNKNOWN'
       : data.riskLevel;
     const findings = Array.isArray(data.findings) ? data.findings : [];
@@ -36,7 +42,11 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
       riskLevel: level,
       headline: data.headline || '',
       findingsCount: findings.length,
-      confluenceStatus: data.confluenceStatus || 'unknown',
+      jiraStatus,
+      confluenceStatus,
+      teamworkGraphStatus,
+      teamworkGraphSourceCount,
+      teamworkGraphErrors: data.teamworkGraph?.errors || [],
       findings: findings.slice(0, 3).map(compactFinding),
     });
   }
@@ -51,10 +61,16 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
     : completed.length === 0
       ? 'unavailable'
       : failures.length || limitReached
-        || completed.some((scan) => scan.confluenceStatus !== 'ok')
+        || completed.some((scan) => scan.jiraStatus !== 'ok' || scan.confluenceStatus !== 'ok')
+        || completed.some((scan) => scan.teamworkGraphStatus !== 'ready')
         || completed.length < requestedCount
         ? 'partial'
         : 'ready';
+
+  const teamworkGraphStatus = completed.length
+    && completed.every((scan) => scan.teamworkGraphStatus === 'ready')
+    ? 'ready'
+    : completed.length ? 'partial' : 'unavailable';
 
   return {
     contract: 'HistoricalRisk/v1',
@@ -63,6 +79,9 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
     scannedCount: completed.length,
     failedCount: failures.length,
     limitReached,
+    teamworkGraphStatus,
+    teamworkGraphSourceCount: completed.reduce((count, scan) => count + scan.teamworkGraphSourceCount, 0),
+    teamworkGraphErrors: [...new Set(completed.flatMap((scan) => scan.teamworkGraphErrors))],
     highestRisk: completed[0] || null,
     scans: completed,
     errors: failures,
@@ -77,6 +96,9 @@ export function unavailableHistoricalRiskContract(message, requestedCount = 0) {
     scannedCount: 0,
     failedCount: requestedCount,
     limitReached: false,
+    teamworkGraphStatus: 'unavailable',
+    teamworkGraphSourceCount: 0,
+    teamworkGraphErrors: [],
     highestRisk: null,
     scans: [],
     errors: message ? [{ message }] : [],

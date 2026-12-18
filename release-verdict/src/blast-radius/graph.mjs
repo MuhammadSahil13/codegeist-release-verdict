@@ -159,7 +159,7 @@ export function computeBlastRadius(input, simulation) {
   const owners = new Map();
   for (const item of impacted) {
     const id = item.ownerId ?? item.assignee;
-    const owner = owners.get(id) ?? { name: item.assignee, ticketKeys: [] };
+    const owner = owners.get(id) ?? { ownerId: item.ownerId, name: item.assignee, ticketKeys: [] };
     owner.ticketKeys.push(item.key);
     owners.set(id, owner);
   }

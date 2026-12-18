@@ -27,6 +27,7 @@ const cardStyle = xcss({
 const riskAppearance = (level) => {
   if (level === 'HIGH') return 'removed';
   if (level === 'MEDIUM') return 'moved';
+  if (level === 'UNKNOWN') return 'inprogress';
   return 'success';
 };
 
@@ -111,7 +112,17 @@ const App = () => {
     );
   }
 
-  const { issue, keywords, riskLevel, headline, findings, confluenceStatus, mitigation } = data;
+  const {
+    issue,
+    keywords,
+    riskLevel,
+    headline,
+    findings,
+    jiraStatus,
+    confluenceStatus,
+    teamworkGraph,
+    mitigation,
+  } = data;
   const isMitigated = Boolean(mitigation?.acknowledged);
 
   return (
@@ -138,28 +149,58 @@ const App = () => {
               ? 'error'
               : riskLevel === 'MEDIUM'
                 ? 'warning'
-                : 'confirmation'
+                : riskLevel === 'LOW' ? 'confirmation' : 'information'
         }
         title={
           isMitigated
             ? 'Historical risk acknowledged'
             : riskLevel === 'LOW'
               ? 'No past incident red flags detected'
-              : 'Potential repeat mistake detected'
+              : riskLevel === 'UNKNOWN'
+                ? 'Historical scan is incomplete'
+                : 'Potential repeat mistake detected'
         }
       >
         <Text>{headline}</Text>
+        <Text>Historical matches are evidence to review, not proof that the current work is affected.</Text>
         {isMitigated && mitigation?.note ? (
           <Text>Mitigation note: {mitigation.note}</Text>
         ) : null}
       </SectionMessage>
+      <SectionMessage
+        appearance={teamworkGraph?.status === 'ready' ? 'information' : 'warning'}
+        title={teamworkGraph?.status === 'ready'
+          ? 'Teamwork Graph enrichment is available'
+          : teamworkGraph?.status === 'partial'
+            ? 'Teamwork Graph enrichment is partial'
+            : 'Teamwork Graph unavailable'}
+      >
+        <Text>
+          {teamworkGraph?.status === 'ready'
+            ? `${teamworkGraph.sourceCount} related graph source(s) loaded.`
+            : `${teamworkGraph?.sourceCount || 0} related graph source(s) loaded; some lookups were empty or unavailable. Jira and Confluence REST results remain available. ${teamworkGraph?.errors?.join(' ') || ''}`}
+        </Text>
+      </SectionMessage>
+      {teamworkGraph?.errors?.map((message) => (
+        <SectionMessage key={message} appearance="warning" title="Teamwork Graph query warning">
+          <Text>{message}</Text>
+        </SectionMessage>
+      ))}
 
       {/* Confluence status hint if user hasn't consented Confluence yet */}
       {confluenceStatus !== 'ok' ? (
         <SectionMessage appearance="information" title="Confluence history not connected yet">
           <Text>
-            Jira history was scanned, but Confluence search returned ({confluenceStatus}).
-            Make sure Confluence is active on this site and app permissions are upgraded.
+            Confluence search returned ({confluenceStatus}). Check Confluence access and retry
+            before treating a low-risk result as complete.
+          </Text>
+        </SectionMessage>
+      ) : null}
+      {jiraStatus !== 'ok' ? (
+        <SectionMessage appearance="information" title="Jira history scan is incomplete">
+          <Text>
+            Jira historical search returned ({jiraStatus}). Review available Confluence findings
+            and retry before treating a low-risk result as complete.
           </Text>
         </SectionMessage>
       ) : null}
@@ -186,6 +227,24 @@ const App = () => {
                 </Inline>
 
                 <Text>{item.snippet}</Text>
+                {item.teamworkGraph?.relatedJiraWorkItems?.map((workItem) => (
+                  workItem.url
+                    ? (
+                      <Link key={`${item.id}-${workItem.key}`} href={workItem.url} openNewTab>
+                        Related Jira work: {workItem.key} | {workItem.summary}
+                        {workItem.assignee ? ` | Assignee: ${workItem.assignee}` : ''}
+                      </Link>
+                    )
+                    : <Text key={`${item.id}-${workItem.key}`}>Related Jira work: {workItem.key} | {workItem.summary}</Text>
+                ))}
+                {item.teamworkGraph?.linkedConfluencePages?.map((page) => (
+                  page.url
+                    ? <Link key={`${item.id}-${page.title}`} href={page.url} openNewTab>Linked Confluence page: {page.title}</Link>
+                    : <Text key={`${item.id}-${page.title}`}>Linked Confluence page: {page.title}</Text>
+                ))}
+                {item.teamworkGraph?.contributors?.length ? (
+                  <Text>Contributors: {item.teamworkGraph.contributors.join(', ')}</Text>
+                ) : null}
 
                 <Inline space="space.050" alignBlock="center">
                   {item.matchedRisks.slice(0, 4).map((risk) => (
@@ -212,7 +271,7 @@ const App = () => {
             <Heading size="xsmall">Developer Mitigation Check</Heading>
             <Textfield
               name="mitigationNote"
-              placeholder="e.g., Added double-charge regression test in checkout.spec.js"
+              placeholder="Describe the mitigation and link to its verification evidence"
               value={mitigationNote}
               onChange={(e) => setMitigationNote(e.target.value)}
             />

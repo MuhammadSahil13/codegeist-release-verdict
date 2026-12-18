@@ -6,6 +6,29 @@ const RISK_TERMS = [
   'blocked', 'bug', 'defect', 'sev1', 'sev2', 'p0', 'p1',
 ];
 
+export function isHistoricalIssueExcluded(issue, {
+  currentIssueKey,
+  excludedIssueKeys = [],
+  fixVersionIds = [],
+  fixVersionNames = [],
+}) {
+  const issueKey = String(issue?.key || '').toUpperCase();
+  const excludedKeys = new Set([currentIssueKey, ...excludedIssueKeys]
+    .filter(Boolean)
+    .map((key) => String(key).toUpperCase()));
+  if (excludedKeys.has(issueKey)) return true;
+
+  const excludedIds = new Set(fixVersionIds.map(String));
+  const excludedNames = new Set(fixVersionNames.map((name) => String(name).toLowerCase()));
+  return (issue?.fields?.fixVersions || []).some((version) =>
+    excludedIds.has(String(version.id))
+    || excludedNames.has(String(version.name || '').toLowerCase()));
+}
+
+export function isGhostOwnedVerdictPage(title) {
+  return /^\s*release verdict\s*[-:]|^\s*verdict\s*:/i.test(String(title || ''));
+}
+
 export function analyzeMatch(candidateText, keywords) {
   const lower = (candidateText || '').toLowerCase();
   const matchedKeywords = keywords.filter((keyword) => lower.includes(keyword));

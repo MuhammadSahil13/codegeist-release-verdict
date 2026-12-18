@@ -1,5 +1,10 @@
 import api, { route } from '@forge/api';
-import { analyzeMatch } from './ghost-matching.mjs';
+import {
+  analyzeMatch,
+  isGhostOwnedVerdictPage,
+  isHistoricalIssueExcluded,
+} from './ghost-matching.mjs';
+import { enrichGhostFindings } from '../teamwork-graph.mjs';
 
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'your', 'have',
@@ -114,10 +119,30 @@ export async function saveMitigation(issueKey, { acknowledged, note }) {
 /**
  * Searches past Jira issues (and their comments) in the same project for historical risk overlap.
  */
-async function searchPastJiraIssues(projectKey, currentIssueKey, keywords, siteUrl) {
-  if (!projectKey || keywords.length === 0) return [];
+function quoteJql(value) {
+  const safeValue = String(value).replace(/[\u0000-\u001f\u007f]/g, ' ');
+  return `"${safeValue.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
 
-  const jql = `project = "${projectKey}" AND key != "${currentIssueKey}" ORDER BY updated DESC`;
+async function searchPastJiraIssues(
+  projectKey,
+  currentIssueKey,
+  keywords,
+  siteUrl,
+  currentFixVersions,
+  excludedIssueKeys,
+  excludedFixVersionNames,
+) {
+  if (!projectKey || keywords.length === 0) return { findings: [], status: 'ok' };
+
+  const excludedVersions = [...new Set([
+    ...(currentFixVersions || []).map((version) => version.name),
+    ...(excludedFixVersionNames || []),
+  ].filter((name) => typeof name === 'string' && name.trim()))];
+  const versionClause = excludedVersions.length
+    ? ` AND (fixVersion is EMPTY OR fixVersion NOT IN (${excludedVersions.map(quoteJql).join(', ')}))`
+    : '';
+  const jql = `project = "${projectKey}" AND key != "${currentIssueKey}"${versionClause} ORDER BY updated DESC`;
   const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
     method: 'POST',
     headers: {
@@ -127,20 +152,34 @@ async function searchPastJiraIssues(projectKey, currentIssueKey, keywords, siteU
     body: JSON.stringify({
       jql,
       maxResults: 40,
-      fields: ['summary', 'description', 'status', 'resolution', 'labels', 'updated', 'comment', 'issuetype'],
+      fields: ['summary', 'description', 'status', 'resolution', 'labels', 'updated', 'comment', 'issuetype', 'fixVersions'],
     }),
   });
 
   if (!res.ok) {
     console.error('Jira search failed:', res.status, await res.text());
-    return [];
+    return { findings: [], status: `unavailable (HTTP ${res.status})` };
   }
 
   const data = await res.json();
   const issues = data.issues || [];
   const findings = [];
+  const excludedVersionIds = (currentFixVersions || [])
+    .map((version) => version.id)
+    .filter(Boolean);
+  const excludedVersionNames = [
+    ...(currentFixVersions || []).map((version) => version.name),
+    ...(excludedFixVersionNames || []),
+  ].filter(Boolean);
 
   for (const item of issues) {
+    if (isHistoricalIssueExcluded(item, {
+      currentIssueKey,
+      excludedIssueKeys,
+      fixVersionIds: excludedVersionIds,
+      fixVersionNames: excludedVersionNames,
+    })) continue;
+
     const f = item.fields || {};
     const summary = f.summary || '';
     const descText = extractAdfText(f.description);
@@ -167,6 +206,7 @@ async function searchPastJiraIssues(projectKey, currentIssueKey, keywords, siteU
 
     findings.push({
       id: item.key,
+      graphIssueId: item.id,
       source: 'JIRA',
       title: `${item.key}: ${summary}`,
       status: f.status?.name || 'Unknown',
@@ -180,13 +220,16 @@ async function searchPastJiraIssues(projectKey, currentIssueKey, keywords, siteU
     });
   }
 
-  return findings.sort((a, b) => b.score - a.score).slice(0, 5);
+  return {
+    findings: findings.sort((a, b) => b.score - a.score).slice(0, 5),
+    status: 'ok',
+  };
 }
 
 /**
- * Searches Confluence pages (incident reports, postmortems, and prior Release Verdict pages).
+ * Searches Confluence pages for historical incidents and postmortems.
  */
-async function searchConfluencePages(keywords, siteUrl, issueKey) {
+async function searchConfluencePages(keywords, siteUrl) {
   if (keywords.length === 0) {
     return { findings: [], status: 'ok' };
   }
@@ -215,46 +258,24 @@ async function searchConfluencePages(keywords, siteUrl, issueKey) {
 
     const data = await res.json();
     const results = data.results || [];
-    let status = 'ok';
-    try {
-      const verdictCql = `type = "page" AND title ~ "Release Verdict" AND text ~ "${issueKey}" ORDER BY lastmodified DESC`;
-      const verdictRes = await api.asUser().requestConfluence(
-        route`/wiki/rest/api/search?cql=${verdictCql}&limit=5&excerpt=indexed`,
-        { headers: { Accept: 'application/json' } },
-      );
-      if (!verdictRes.ok) {
-        status = `partial (saved verdict search unavailable: ${verdictRes.status})`;
-      } else {
-        const verdictData = await verdictRes.json();
-        results.push(...(verdictData.results || []));
-      }
-    } catch (error) {
-      status = 'partial (saved verdict search unavailable)';
-      console.warn('Saved verdict search skipped:', error?.message);
-    }
 
     const findingsById = new Map();
 
     for (const item of results) {
       const content = item.content || {};
       const title = item.title || content.title || 'Untitled Page';
+      if (isGhostOwnedVerdictPage(title)) continue;
       const id = content.id || title;
       if (findingsById.has(id)) continue;
       const excerpt = stripHtml(item.excerpt || '');
       const combined = `${title}. ${excerpt}`;
       const analysis = analyzeMatch(combined, keywords);
 
-      const isPriorVerdict =
-        title.toLowerCase().includes('release verdict') ||
-        title.toLowerCase().includes('verdict:');
-
-      const severity = isPriorVerdict
+      const severity = analysis.matchedRisks.length >= 1
         ? 'HIGH'
-        : analysis.matchedRisks.length >= 1
-          ? 'HIGH'
-          : analysis.matchedKeywords.length >= 2
-            ? 'MEDIUM'
-            : 'LOW';
+        : analysis.matchedKeywords.length >= 2
+          ? 'MEDIUM'
+          : 'LOW';
 
       const webui = content._links?.webui || item.url || '';
       const fullUrl = webui.startsWith('http')
@@ -265,11 +286,11 @@ async function searchConfluencePages(keywords, siteUrl, issueKey) {
 
       findingsById.set(id, {
         id,
-        source: isPriorVerdict ? 'VERDICT' : 'CONFLUENCE',
+        source: 'CONFLUENCE',
         title,
-        status: isPriorVerdict ? 'Saved Verdict' : 'Confluence Page',
+        status: 'Confluence Page',
         severity,
-        score: analysis.score + (isPriorVerdict ? 20 : 0),
+        score: analysis.score,
         matchedKeywords: analysis.matchedKeywords,
         matchedRisks: analysis.matchedRisks,
         snippet: analysis.snippet || excerpt || 'Matching Confluence document found.',
@@ -280,7 +301,7 @@ async function searchConfluencePages(keywords, siteUrl, issueKey) {
 
     return {
       findings: [...findingsById.values()].sort((a, b) => b.score - a.score).slice(0, 5),
-      status,
+      status: 'ok',
     };
   } catch (err) {
     console.warn('Confluence search skipped:', err?.message);
@@ -291,7 +312,11 @@ async function searchConfluencePages(keywords, siteUrl, issueKey) {
 /**
  * Main Ghost of Projects Past scanner for a single Jira issue.
  */
-export async function scanGhostHistory(issueKey, siteUrl) {
+export async function scanGhostHistory(issueKey, siteUrl, {
+  excludedIssueKeys = [],
+  excludedFixVersionNames = [],
+  cloudId = '',
+} = {}) {
   const fields =
     'summary,description,status,priority,labels,components,fixVersions,issuelinks,duedate,assignee,project';
 
@@ -316,24 +341,43 @@ export async function scanGhostHistory(issueKey, siteUrl) {
 
   const keywords = extractKeywords(summary, descriptionText, labels, components);
 
-  const [jiraFindings, confluenceRes, mitigation] = await Promise.all([
-    searchPastJiraIssues(projectKey, issueKey, keywords, siteUrl),
-    searchConfluencePages(keywords, siteUrl, issueKey),
+  const [jiraRes, confluenceRes, mitigation] = await Promise.all([
+    searchPastJiraIssues(
+      projectKey,
+      issueKey,
+      keywords,
+      siteUrl,
+      f.fixVersions || [],
+      excludedIssueKeys,
+      excludedFixVersionNames,
+    ),
+    searchConfluencePages(keywords, siteUrl),
     getMitigation(issueKey),
   ]);
 
-  const allFindings = [...confluenceRes.findings, ...jiraFindings].sort(
+  const graphEnrichment = await enrichGhostFindings({
+    jiraFindings: jiraRes.findings,
+    confluenceFindings: confluenceRes.findings,
+    cloudId,
+    siteUrl,
+    excludedIssueKeys,
+    currentIssueKey: issueKey,
+  });
+  const allFindings = [...graphEnrichment.confluenceFindings, ...graphEnrichment.jiraFindings].sort(
     (a, b) => b.score - a.score
   );
 
   const highCount = allFindings.filter((x) => x.severity === 'HIGH').length;
   const mediumCount = allFindings.filter((x) => x.severity === 'MEDIUM').length;
 
-  let riskLevel = 'LOW';
+  let riskLevel = jiraRes.status === 'ok' && confluenceRes.status === 'ok' ? 'LOW' : 'UNKNOWN';
   if (highCount > 0) riskLevel = 'HIGH';
   else if (mediumCount > 0) riskLevel = 'MEDIUM';
+  else if (graphEnrichment.status.status !== 'ready') riskLevel = 'UNKNOWN';
 
-  let headline = 'No concerning past incidents found for this ticket.';
+  let headline = riskLevel === 'UNKNOWN'
+    ? 'Historical evidence is incomplete; no findings is not a low-risk result.'
+    : 'No concerning past incidents found for this ticket.';
   if (allFindings.length > 0) {
     const top = allFindings[0];
     const riskSummary =
@@ -360,7 +404,9 @@ export async function scanGhostHistory(issueKey, siteUrl) {
     riskLevel,
     headline,
     findings: allFindings,
+    jiraStatus: jiraRes.status,
     confluenceStatus: confluenceRes.status,
+    teamworkGraph: graphEnrichment.status,
     mitigation,
   };
 }

@@ -23,7 +23,7 @@ resolver.define('getGhostAnalysis', async (req) => {
     return { error: 'Could not determine the current Jira issue key.' };
   }
   try {
-    return await scanGhostHistory(issueKey, siteUrl);
+    return await scanGhostHistory(issueKey, siteUrl, { cloudId: req.context?.cloudId || '' });
   } catch (err) {
     return { error: err?.message || 'Failed to run Ghost of Projects Past scan.' };
   }
@@ -53,6 +53,7 @@ resolver.define('loadBlastRadius', ({ context, payload }) => loadBlastRadius({
   versionId: payload?.versionId || '',
   siteUrl: context?.siteUrl || '',
   timeZone: payload?.timeZone,
+  includeTeamworkGraph: true,
 }));
 
 resolver.define('getBlastRadiusFindings', ({ context, payload }) =>
@@ -67,7 +68,10 @@ resolver.define('getBlastRadiusFindings', ({ context, payload }) =>
 resolver.define('getReleaseHistoricalRisk', async ({ context, payload }) => {
   const issueKeys = payload?.issueKeys;
   try {
-    return await collectReleaseHistoricalRisk(issueKeys, context?.siteUrl || '');
+    return await collectReleaseHistoricalRisk(issueKeys, context?.siteUrl || '', {
+      versionName: payload?.versionName || '',
+      cloudId: context?.cloudId || '',
+    });
   } catch (error) {
     return unavailableHistoricalRiskContract(
       error?.message || 'HistoricalRisk provider is unavailable.',
@@ -116,6 +120,7 @@ resolver.define('loadCourtroomSnapshot', async ({ context, payload }) => {
       projectKey: payload?.projectKey || context?.extension?.project?.key,
       versionId: payload?.versionId || '',
       siteUrl: context?.siteUrl || '',
+      cloudId: context?.cloudId || '',
       timeZone: payload?.timeZone,
     });
   } catch (error) {
@@ -129,6 +134,7 @@ resolver.define('saveCourtroomVerdict', async ({ context, payload }) => {
       ...payload,
       projectKey: payload?.projectKey || context?.extension?.project?.key,
       siteUrl: context?.siteUrl || '',
+      cloudId: context?.cloudId || '',
     });
   } catch (error) {
     return { error: error?.message || 'Could not save the Confluence verdict.' };

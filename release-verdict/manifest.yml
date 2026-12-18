@@ -127,6 +127,10 @@ permissions:
     - read:space:confluence
     - write:page:confluence
     - manage:jira-project
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
 app:
   rovo:
     tag: releasev

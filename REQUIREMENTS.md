@@ -4,7 +4,7 @@ This document records the intended behavior for the integrated Codegeist submiss
 
 ## Product
 
-Release Verdict helps Jira project teams evaluate release risk from live issue status, due dates, dependency links, historical Jira/Confluence findings, and a human-recorded release decision. Jira and Confluence REST APIs are called as the current user. The app does not use Teamwork Graph.
+Release Verdict helps Jira project teams evaluate release risk from live issue status, due dates, dependency links, historical Jira/Confluence findings, and a human-recorded release decision. Jira, Confluence, and Teamwork Graph requests run as the current user.
 
 ## Capabilities
 
@@ -34,6 +34,13 @@ Release Verdict helps Jira project teams evaluate release risk from live issue s
 - The optional Shopping App v2.0 seeder creates marked Jira issues, dependency links, and Confluence pages only after user activation. Repeated runs reuse records with the scenario markers.
 - The read-only Rovo MCP tools are `check_release_readiness(projectKey, fixVersion)` and `get_historical_risks(issueKey)`. External MCP exposure requires a site/org admin to enable tools per installation.
 
+### Teamwork Graph
+
+- Uses curated, paginated GraphQL operations for related Jira work items, linked Confluence pages and contributors, and user-to-team relationships.
+- Requires `read:graph:issue:jira`, `read:graph:page:confluence`, `read:graph:user:atlassian`, and `read:graph:team:atlassian`.
+- Graph results enrich REST evidence; empty or failed Graph lookups remain partial/unavailable and never replace or clear REST findings.
+- Verified live on `codegeist2026k.atlassian.net`: Ghost on KAN-4 displayed related Jira work KAN-8 and KAN-11 and a Confluence contributor.
+
 ## Sample journey
 
 1. A developer opens an issue about one-click payment and Ghost finds a related double-charge incident or saved release verdict.
@@ -47,4 +54,5 @@ Release Verdict helps Jira project teams evaluate release risk from live issue s
 - There are no hardcoded feed results; feed items derive from the current Jira/Confluence responses.
 - The seeder is the only feature that creates its explicitly described demo dataset.
 - Historical scans are capped; incomplete or unavailable results must remain visible as partial/unknown rather than being presented as a clean bill of health.
-- Teamwork Graph and test-result integrations are not implemented and must not be advertised as available.
+- Teamwork Graph can be partial when individual relationships are empty or unavailable; its status and result count remain visible.
+- Test-result integrations are not implemented; do not claim app-supplied test/QA outcomes.
