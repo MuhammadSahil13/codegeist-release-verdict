@@ -32,6 +32,7 @@ export function normalizeIssue(issue, inRelease) {
     assignee: owner?.displayName ?? 'Unassigned',
     ownerId: owner?.accountId ?? null,
     status: f.status?.name ?? 'Unknown',
+    priority: f.priority?.name ?? 'Unknown',
     done: f.status?.statusCategory?.key === 'done',
     plannedDate: asDay(f.duedate) === null ? null : f.duedate,
     // v1 uses due dates only; do not infer duration from story points or effort.
@@ -126,13 +127,14 @@ export function computeBlastRadius(input, simulation) {
     const hasDelay = !node.done && (daysLate > 0 || inherited || simulated > 0);
     const uncertainty = !node.done && (unknownRisk || (due === null && (blockers.length > 0 || simulated > 0)));
     const ownRoot = daysLate > 0 || simulated > 0;
+    const absorbedSlack = !node.done && due !== null && afterBlockers <= due && blockingNow.length
+      ? Math.max(...blockingNow.map((parent) => results.get(parent).delayDays)) : 0;
     return {
       ...node,
       finish, daysLate, hasDelay, unknownRisk: uncertainty,
-      state: node.done ? 'neutral' : ownRoot ? 'late' : inherited ? 'impacted' : 'neutral',
+      state: node.done ? 'neutral' : ownRoot ? 'late' : inherited ? 'impacted' : absorbedSlack ? 'buffered' : 'neutral',
       impactedDate: hasDelay && due !== null ? date(finish) : null,
-      absorbedSlack: !node.done && due !== null && afterBlockers <= due && blockingNow.length
-        ? Math.max(...blockingNow.map((parent) => results.get(parent).delayDays)) : 0,
+      absorbedSlack,
       delayDays: finish !== null && due !== null ? Math.max(0, finish - due) : 0,
       simulated,
       upstream, downstream: next.get(key),
@@ -155,7 +157,6 @@ export function computeBlastRadius(input, simulation) {
       blocks, downstreamCount: walk(item.key, next, (from, to) => !done(to) && validEdge(from, to)).length,
     }];
   });
-  const impacted = items.filter((item) => item.hasDelay && item.blockedBy.length);
   // Every late item, whether or not it still blocks open work. A late item with
   // nothing downstream is not an "active blocker", but it is still late and the
   // cascade shows it, so the headline must be able to count it.
@@ -165,16 +166,32 @@ export function computeBlastRadius(input, simulation) {
     daysLate: item.daysLate,
     blocksOpenWork: activeBlockers.some((blocker) => blocker.key === item.key),
   }));
+  const buffered = items.filter((item) => item.state === 'buffered');
+  const impacted = items.filter((item) => item.state === 'impacted');
+  const cascadeKeys = new Set(items
+    .filter((item) => item.state !== 'neutral')
+    .map((item) => item.key));
+  const upstreamQueue = [...cascadeKeys];
+  for (let cursor = 0; cursor < upstreamQueue.length; cursor += 1) {
+    const item = byKey.get(upstreamQueue[cursor]);
+    for (const parent of item?.upstream || []) {
+      if (!cascadeKeys.has(parent)) {
+        cascadeKeys.add(parent);
+        upstreamQueue.push(parent);
+      }
+    }
+  }
   const owners = new Map();
   const unassignedTicketKeys = [];
-  for (const item of impacted) {
+  for (const item of items.filter((issue) => issue.state !== 'neutral')) {
     // "Unassigned" is not a person, so it must not inflate the owner count.
     if (!item.ownerId && item.assignee === 'Unassigned') {
       unassignedTicketKeys.push(item.key);
       continue;
     }
-    const id = item.ownerId ?? item.assignee;
+    const id = item.assignee.trim().toLowerCase();
     const owner = owners.get(id) ?? { ownerId: item.ownerId, name: item.assignee, ticketKeys: [] };
+    if (!owner.ownerId && item.ownerId) owner.ownerId = item.ownerId;
     owner.ticketKeys.push(item.key);
     owners.set(id, owner);
   }
@@ -192,8 +209,11 @@ export function computeBlastRadius(input, simulation) {
       lateIssues,
       blockedItems: impacted.map(({ key, summary, assignee, plannedDate, impactedDate, blockedBy }) =>
         ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, impactedDate, blockedBy })),
+      bufferedItems: buffered.map(({ key, summary, assignee, plannedDate, absorbedSlack }) =>
+        ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, absorbedSlack })),
       affectedOwners: Array.from(owners.values()),
       unassignedTicketKeys,
+      cascadeKeys: [...cascadeKeys],
       impliedReleaseDate: date(knownDate),
       criticalChain: critical?.chain ?? [],
     },

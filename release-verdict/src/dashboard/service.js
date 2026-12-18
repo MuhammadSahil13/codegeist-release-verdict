@@ -4,21 +4,24 @@ import {
   buildHistoricalRiskContract,
   unavailableHistoricalRiskContract,
 } from '../contracts/historical-risk.mjs';
+import { historicalRiskBatchSize } from './history.mjs';
 
 const isIssueKey = (value) => typeof value === 'string'
   && /^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(value);
 const isProjectKey = (value) => typeof value === 'string'
   && /^[A-Z][A-Z0-9_]*$/i.test(value);
-const maxHistoricalScans = 10;
 const historicalScanConcurrency = 2;
 
 export async function collectReleaseHistoricalRisk(
   issueKeys,
   siteUrl = '',
-  { versionName = '', cloudId = '' } = {},
+  { versionName = '', cloudId = '', excludedIssueKeys = issueKeys } = {},
 ) {
   if (!Array.isArray(issueKeys) || issueKeys.some((key) => !isIssueKey(key))) {
     throw new Error('HistoricalRisk requires a list of valid Jira issue keys.');
+  }
+  if (!Array.isArray(excludedIssueKeys) || excludedIssueKeys.some((key) => !isIssueKey(key))) {
+    throw new Error('HistoricalRisk requires a list of valid release issue keys to exclude.');
   }
   if (typeof versionName !== 'string' || versionName.length > 255) {
     throw new Error('HistoricalRisk requires a valid Jira release name.');
@@ -26,20 +29,22 @@ export async function collectReleaseHistoricalRisk(
 
   const keys = [...new Set(issueKeys.map((key) => key.toUpperCase()))];
   if (!keys.length) return buildHistoricalRiskContract([], 0);
-
-  const selected = keys.slice(0, maxHistoricalScans);
+  if (keys.length > historicalRiskBatchSize) {
+    throw new Error(`HistoricalRisk scans at most ${historicalRiskBatchSize} issues per request.`);
+  }
+  const releaseKeys = [...new Set(excludedIssueKeys.map((key) => key.toUpperCase()))];
   const exclusions = versionName.trim()
-    ? { excludedIssueKeys: keys, excludedFixVersionNames: [versionName.trim()] }
-    : {};
-  const results = new Array(selected.length);
+    ? { excludedIssueKeys: releaseKeys, excludedFixVersionNames: [versionName.trim()] }
+    : { excludedIssueKeys: releaseKeys };
+  const results = new Array(keys.length);
   let nextIndex = 0;
   const workers = Array.from(
-    { length: Math.min(historicalScanConcurrency, selected.length) },
+    { length: Math.min(historicalScanConcurrency, keys.length) },
     async () => {
-      while (nextIndex < selected.length) {
+      while (nextIndex < keys.length) {
         const index = nextIndex;
         nextIndex += 1;
-        const issueKey = selected[index];
+        const issueKey = keys[index];
         try {
           const data = await scanGhostHistory(issueKey, siteUrl, { ...exclusions, cloudId });
           results[index] = data?.riskLevel
@@ -55,7 +60,7 @@ export async function collectReleaseHistoricalRisk(
     },
   );
   await Promise.all(workers);
-  return buildHistoricalRiskContract(results, keys.length, keys.length > selected.length);
+  return buildHistoricalRiskContract(results, keys.length);
 }
 
 function safeCqlValue(value) {

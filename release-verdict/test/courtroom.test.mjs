@@ -45,6 +45,34 @@ test('release brief combines live blockers and historical risk evidence', () => 
   assert.match(cases.dontShipCase.join(' '), /KAN-1 is 2 days late/);
   assert.match(cases.dontShipCase.join(' '), /March double-charge rollback/);
   assert.match(cases.caveats.join(' '), /Automated test and QA results are not available/);
+  assert.ok(!cases.shipCase.some((item) => /overdue|historical risk/i.test(item)));
+  assert.ok(cases.dontShipCase.some((item) => /overdue|historical risk/i.test(item)));
+});
+
+test('buffer-absorbed issues are positive evidence and not counted as impacted', () => {
+  const cases = buildCourtroomCases({
+    graph: {
+      projectKey: 'KAN',
+      fixVersion: 'v2',
+      nodes: [{ key: 'KAN-2', summary: 'Buffered task', inRelease: true, done: false }],
+    },
+    blast: {
+      findings: {
+        activeBlockers: [],
+        blockedItems: [],
+        bufferedItems: [{ key: 'KAN-2' }],
+      },
+    },
+    history: {
+      jiraFindings: [],
+      confluenceFindings: [],
+      confluenceStatus: 'ok',
+      coverage: { scanned: 1, requested: 1 },
+    },
+  });
+  assert.ok(cases.shipCase.some((item) => /1 issue currently has its dependency delay absorbed/.test(item)));
+  assert.equal(cases.blockedItems.length, 0);
+  assert.ok(!cases.dontShipCase.some((item) => /buffer|absorbed/i.test(item)));
 });
 
 test('Confluence finding contract preserves Jira and page sources', () => {

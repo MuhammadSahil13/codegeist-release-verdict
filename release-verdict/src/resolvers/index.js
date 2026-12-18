@@ -71,6 +71,7 @@ resolver.define('getReleaseHistoricalRisk', async ({ context, payload }) => {
     return await collectReleaseHistoricalRisk(issueKeys, context?.siteUrl || '', {
       versionName: payload?.versionName || '',
       cloudId: context?.cloudId || '',
+      excludedIssueKeys: payload?.releaseIssueKeys || issueKeys,
     });
   } catch (error) {
     return unavailableHistoricalRiskContract(

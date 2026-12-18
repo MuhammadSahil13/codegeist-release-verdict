@@ -11,9 +11,19 @@ import ForgeReconciler, {
   Stack,
   Text,
   Textfield,
+  Tooltip,
   xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import {
+  GHOST_LABELS,
+  ghostBanner,
+  ghostMatchCount,
+  ghostRiskAppearance,
+  ghostSourceLabel,
+  ghostUnknownReason,
+  relatedWorkLabel,
+} from '@codegeist/ghost-core/labels';
 import { countLabel } from '../text.mjs';
 
 const cardStyle = xcss({
@@ -25,40 +35,12 @@ const cardStyle = xcss({
   borderColor: 'color.border',
 });
 
-const skeletonLine = (width) => xcss({
-  backgroundColor: 'color.background.neutral',
-  borderRadius: 'border.radius.100',
-  height: '14px',
-  width,
-});
-const skeletonLong = skeletonLine('100%');
-const skeletonMedium = skeletonLine('72%');
-const skeletonShort = skeletonLine('45%');
-
-const riskAppearance = (level) => {
-  if (level === 'HIGH') return 'removed';
-  if (level === 'MEDIUM') return 'moved';
-  if (level === 'UNKNOWN') return 'inprogress';
-  return 'success';
-};
+const riskAppearance = ghostRiskAppearance;
 
 const sourceAppearance = (source) => {
   if (source === 'VERDICT') return 'new';
   if (source === 'CONFLUENCE') return 'inprogress';
   return 'default';
-};
-
-// Every related Jira link names who owns it; a missing owner is stated, not hidden.
-const relatedWorkLabel = (workItem) => {
-  const owner = `Assignee: ${workItem.assignee || 'Unassigned'}`;
-  const reporter = workItem.reporter ? ` | Reporter: ${workItem.reporter}` : '';
-  return `Related Jira work: ${workItem.key} | ${workItem.summary} | ${owner}${reporter}`;
-};
-
-const sourceLabel = (source) => {
-  if (source === 'VERDICT') return 'Prior Verdict';
-  if (source === 'CONFLUENCE') return 'Confluence';
-  return 'Past Jira Ticket';
 };
 
 const App = () => {
@@ -111,32 +93,23 @@ const App = () => {
   };
 
   // Never render a blank panel: while scanning (or before the first response)
-  // show a skeleton together with an explanatory message.
+  // show the shared loading message next to the spinner.
   if (loading || (!data && !error)) {
     return (
-      <Stack space="space.100">
-        <Inline space="space.100" alignBlock="center">
-          <Spinner size="small" />
-          <Text>Ghost of Projects Past is scanning Jira history &amp; Confluence...</Text>
-        </Inline>
-        <Box xcss={cardStyle}>
-          <Stack space="space.100">
-            <Box xcss={skeletonShort} />
-            <Box xcss={skeletonMedium} />
-            <Box xcss={skeletonLong} />
-          </Stack>
-        </Box>
-      </Stack>
+      <Inline space="space.100" alignBlock="center">
+        <Spinner size="small" />
+        <Text>{GHOST_LABELS.loading}</Text>
+      </Inline>
     );
   }
 
   if (error) {
     return (
       <Stack space="space.100">
-        <SectionMessage appearance="error" title="Ghost Scan Error">
+        <SectionMessage appearance="error" title={GHOST_LABELS.scanFailedTitle}>
           <Text>{error}</Text>
         </SectionMessage>
-        <Button onClick={loadGhost}>Retry Scan</Button>
+        <Button onClick={loadGhost}>{GHOST_LABELS.retry}</Button>
       </Stack>
     );
   }
@@ -154,69 +127,46 @@ const App = () => {
   } = data;
   const isMitigated = Boolean(mitigation?.acknowledged);
   // The same count is used in the headline, the heading, and the dashboard.
-  const matchCount = data.findingsCount ?? findings.length;
+  const matchCount = ghostMatchCount(data);
+  const banner = ghostBanner({ riskLevel, acknowledged: isMitigated });
 
   return (
     <Stack space="space.200">
       {/* Header Row */}
       <Inline space="space.100" alignBlock="center" spread="space-between">
         <Inline space="space.100" alignBlock="center">
-          <Heading size="small">Ghost of Projects Past</Heading>
-          <Lozenge appearance={isMitigated ? 'success' : riskAppearance(riskLevel)}>
-            {isMitigated ? 'MITIGATED' : `${riskLevel} HISTORICAL RISK`}
-          </Lozenge>
+          <Heading size="small">{GHOST_LABELS.title}</Heading>
+          {riskLevel === 'UNKNOWN' && !isMitigated ? (
+            <Tooltip content={ghostUnknownReason({ jiraStatus, confluenceStatus })}>
+              <Lozenge appearance={riskAppearance(riskLevel)}>{`${riskLevel} HISTORICAL RISK`}</Lozenge>
+            </Tooltip>
+          ) : (
+            <Lozenge appearance={isMitigated ? 'success' : riskAppearance(riskLevel)}>
+              {isMitigated ? GHOST_LABELS.mitigatedBadge : `${riskLevel} HISTORICAL RISK`}
+            </Lozenge>
+          )}
         </Inline>
         <Button appearance="subtle" onClick={loadGhost}>
-          Re-scan
+          {GHOST_LABELS.rescan}
         </Button>
       </Inline>
 
       {/* Primary Warning / All-Clear Banner */}
-      <SectionMessage
-        appearance={
-          isMitigated
-            ? 'success'
-            : riskLevel === 'HIGH'
-              ? 'error'
-              : riskLevel === 'MEDIUM'
-                ? 'warning'
-                : riskLevel === 'LOW' ? 'confirmation' : 'information'
-        }
-        title={
-          isMitigated
-            ? 'Historical risk acknowledged'
-            : riskLevel === 'LOW'
-              ? 'No past incident red flags detected'
-              : riskLevel === 'UNKNOWN'
-                ? 'Historical scan is incomplete'
-                : 'Potential repeat mistake detected'
-        }
-      >
+      <SectionMessage appearance={banner.appearance} title={banner.title}>
         <Text>{headline}</Text>
-        <Text>Historical matches are evidence to review, not proof that the current work is affected.</Text>
+        <Text>{GHOST_LABELS.evidenceDisclaimer}</Text>
         {isMitigated && mitigation?.note ? (
-          <Text>Mitigation note: {mitigation.note}</Text>
+          <Text>{GHOST_LABELS.mitigationNoteLine(mitigation.note)}</Text>
         ) : null}
       </SectionMessage>
-      <SectionMessage
-        appearance={teamworkGraph?.status === 'ready' ? 'information' : 'warning'}
-        title={teamworkGraph?.status === 'ready'
-          ? 'Teamwork Graph enrichment is available'
-          : teamworkGraph?.status === 'partial'
-            ? 'Teamwork Graph enrichment is partial'
-            : 'Teamwork Graph unavailable'}
-      >
-        <Text>
-          {teamworkGraph?.status === 'ready'
-            ? `${countLabel(teamworkGraph.sourceCount, 'related graph source')} loaded.`
-            : `${countLabel(teamworkGraph?.sourceCount || 0, 'related graph source')} loaded${teamworkGraph?.reason ? ` (${teamworkGraph.reason.replace(/\.$/, '')})` : ''}. Jira and Confluence REST results remain available.`}
+      {/* Graph enrichment is extra context, not evidence: one quiet line, never a warning banner. */}
+      {teamworkGraph ? (
+        <Text color="color.text.subtle">
+          {teamworkGraph.status === 'ready'
+            ? `Teamwork Graph: ${countLabel(teamworkGraph.sourceCount, 'related source')} loaded.`
+            : `Teamwork Graph related work unavailable${teamworkGraph.reason ? ` (${teamworkGraph.reason.replace(/\.$/, '')})` : ''}. Jira and Confluence evidence above is unaffected.`}
         </Text>
-      </SectionMessage>
-      {teamworkGraph?.errors?.map((message) => (
-        <SectionMessage key={message} appearance="warning" title="Teamwork Graph query warning">
-          <Text>{message}</Text>
-        </SectionMessage>
-      ))}
+      ) : null}
 
       {/* Confluence status hint if user hasn't consented Confluence yet */}
       {confluenceStatus !== 'ok' ? (
@@ -239,7 +189,7 @@ const App = () => {
       {/* Historical Findings List */}
       {findings.length > 0 ? (
         <Stack space="space.100">
-          <Heading size="xsmall">{`Evidence to review (${matchCount})`}</Heading>
+          <Heading size="xsmall">{GHOST_LABELS.evidenceHeading(matchCount)}</Heading>
           {findings.map((item) => (
             <Box key={`${item.source}-${item.id}`} xcss={cardStyle}>
               <Stack space="space.075">
@@ -249,7 +199,7 @@ const App = () => {
                   </Link>
                   <Inline space="space.050">
                     <Lozenge appearance={sourceAppearance(item.source)}>
-                      {sourceLabel(item.source)}
+                      {ghostSourceLabel(item.source)}
                     </Lozenge>
                     <Lozenge appearance={riskAppearance(item.severity)}>
                       {item.severity}
@@ -257,7 +207,9 @@ const App = () => {
                   </Inline>
                 </Inline>
 
-                <Text>{item.snippet}</Text>
+                <Tooltip content={item.fullSnippet || item.snippet}>
+                  <Text>{item.snippet}</Text>
+                </Tooltip>
                 {item.teamworkGraph?.relatedJiraWorkItems?.map((workItem) => (
                   workItem.url
                     ? (
@@ -276,7 +228,7 @@ const App = () => {
                   <Text>Contributors: {item.teamworkGraph.contributors.join(', ')}</Text>
                 ) : null}
 
-                <Inline space="space.050" alignBlock="center">
+                <Inline space="space.050" alignBlock="center" shouldWrap>
                   {item.matchedRisks.slice(0, 4).map((risk) => (
                     <Lozenge key={risk} appearance="removed">
                       {risk}
@@ -298,10 +250,10 @@ const App = () => {
       {findings.length > 0 ? (
         <Box xcss={cardStyle}>
           <Stack space="space.100">
-            <Heading size="xsmall">Developer Mitigation Check</Heading>
+            <Heading size="xsmall">{GHOST_LABELS.mitigationHeading}</Heading>
             <Textfield
               name="mitigationNote"
-              placeholder="Describe the mitigation and link to its verification evidence"
+              placeholder={GHOST_LABELS.mitigationPlaceholder}
               value={mitigationNote}
               onChange={(e) => setMitigationNote(e.target.value)}
             />
@@ -311,7 +263,7 @@ const App = () => {
                 isLoading={savingMitigation}
                 onClick={() => handleSaveMitigation(true)}
               >
-                {isMitigated ? 'Update Mitigation Note' : 'Mark Risk Addressed'}
+                {isMitigated ? GHOST_LABELS.mitigationUpdate : GHOST_LABELS.mitigationSave}
               </Button>
               {isMitigated ? (
                 <Button
@@ -319,7 +271,7 @@ const App = () => {
                   isDisabled={savingMitigation}
                   onClick={() => handleSaveMitigation(false)}
                 >
-                  Re-open Warning
+                  {GHOST_LABELS.mitigationReopen}
                 </Button>
               ) : null}
             </Inline>

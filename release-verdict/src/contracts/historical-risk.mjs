@@ -7,6 +7,7 @@ function compactFinding(finding) {
     title: finding.title,
     severity: finding.severity,
     snippet: finding.snippet,
+    fullSnippet: finding.fullSnippet || finding.snippet,
     url: finding.url,
     matchedRisks: finding.matchedRisks || [],
     teamworkGraph: finding.teamworkGraph || null,
@@ -32,7 +33,7 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
     const teamworkGraphStatus = data.teamworkGraph?.status || 'unknown';
     const teamworkGraphSourceCount = Number(data.teamworkGraph?.sourceCount) || 0;
     const level = data.riskLevel === 'LOW'
-      && (jiraStatus !== 'ok' || confluenceStatus !== 'ok' || teamworkGraphStatus !== 'ready')
+      && (jiraStatus !== 'ok' || confluenceStatus !== 'ok')
       ? 'UNKNOWN'
       : data.riskLevel;
     const findings = Array.isArray(data.findings) ? data.findings : [];
@@ -41,7 +42,9 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
       summary: data.issue?.summary || '',
       riskLevel: level,
       headline: data.headline || '',
-      findingsCount: findings.length,
+      findingsCount: Number.isFinite(data.findingsCount) && data.findingsCount >= 0
+        ? data.findingsCount
+        : findings.length,
       jiraStatus,
       confluenceStatus,
       teamworkGraphStatus,
@@ -62,7 +65,6 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
       ? 'unavailable'
       : failures.length || limitReached
         || completed.some((scan) => scan.jiraStatus !== 'ok' || scan.confluenceStatus !== 'ok')
-        || completed.some((scan) => scan.teamworkGraphStatus !== 'ready')
         || completed.length < requestedCount
         ? 'partial'
         : 'ready';

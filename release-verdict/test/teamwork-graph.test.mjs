@@ -165,3 +165,16 @@ test('Butterfly attaches live teams to an affected owner from a mocked Graph res
   assert.equal(result.status.status, 'ready');
   assert.equal(result.status.sourceCount, 1);
 });
+
+test('Blast Graph reports when no usable owner IDs exist without a zero-source success', async () => {
+  const result = await enrichAffectedOwnersWithTeams([
+    { ownerId: null, name: 'Owner', ticketKeys: ['KAN-4'] },
+  ], {
+    request: async () => assert.fail('A lookup must not run without an owner ID'),
+  });
+  assert.equal(result.status.status, 'unavailable');
+  assert.match(result.status.reason, /No affected owner account IDs/);
+
+  const noOwners = await enrichAffectedOwnersWithTeams([]);
+  assert.equal(noOwners.status.status, 'ready');
+});

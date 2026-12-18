@@ -13,9 +13,14 @@ export function buildCourtroomCases(snapshot) {
   const mediumRiskCount = historical.filter((finding) => finding.severity === 'MEDIUM').length;
   const riskLevel = blockers.length || highRiskCount
     ? 'HIGH'
-    : blockedItems.length || mediumRiskCount ? 'MEDIUM' : 'LOW';
+    : blockedItems.length || mediumRiskCount
+      ? 'MEDIUM'
+      : snapshot.history.confluenceStatus === 'ok' && !snapshot.graph.partial && !snapshot.graph.limited
+        ? 'LOW'
+        : 'UNKNOWN';
 
   const historyComplete = snapshot.history.confluenceStatus === 'ok';
+  const historyScanning = snapshot.history.confluenceStatus === 'scanning';
   const graphComplete = !snapshot.graph.partial && !snapshot.graph.limited;
   const coverage = snapshot.history.coverage;
   const notDoneCount = releaseItems.length - doneCount;
@@ -32,6 +37,10 @@ export function buildCourtroomCases(snapshot) {
   }
   if (historyComplete && !highRiskCount) {
     shipCase.push('No high-risk historical matches were returned by the connected sources.');
+  }
+  const bufferedItems = snapshot.blast.findings.bufferedItems || [];
+  if (bufferedItems.length) {
+    shipCase.push(`${countLabel(bufferedItems.length, 'issue')} currently ${bufferedItems.length === 1 ? 'has' : 'have'} its dependency delay absorbed by available buffer.`);
   }
 
   // Don't Ship case = negative evidence only.
@@ -54,10 +63,22 @@ export function buildCourtroomCases(snapshot) {
   if (!graphComplete) {
     dontShipCase.push('The Jira dependency graph is incomplete, so missing blockers cannot be ruled out.');
   }
-  if (!historyComplete) {
-    dontShipCase.push(coverage && coverage.requested > coverage.scanned
-      ? `Historical scan is incomplete: ${coverage.scanned} of ${countLabel(coverage.requested, 'release issue')} scanned.`
-      : `Historical scan is incomplete: ${snapshot.history.confluenceStatus}.`);
+  if (!historyComplete && !historyScanning) {
+    const gapDetails = (snapshot.history.errors || [])
+      .map((item) => `${item.issueKey ? `${item.issueKey}: ` : ''}${item.message}`)
+      .concat(snapshot.history.sourceErrors || [])
+      .join('; ');
+    if (coverage && coverage.scanned < coverage.requested) {
+      dontShipCase.push(
+        `Historical scan is incomplete: ${coverage.scanned} of ${countLabel(coverage.requested, 'release issue')} scanned`
+        + `${coverage.failed ? `; ${countLabel(coverage.failed, 'issue scan')} failed` : ''}`
+        + `${gapDetails ? ` (${gapDetails})` : ''}.`,
+      );
+    } else {
+      dontShipCase.push(
+        `Historical sources are incomplete${gapDetails ? `: ${gapDetails}` : ` (${snapshot.history.confluenceStatus})`}.`,
+      );
+    }
   }
 
   // Neutral limitations that are neither a reason to ship nor to hold.
@@ -65,6 +86,9 @@ export function buildCourtroomCases(snapshot) {
     'Automated test and QA results are not available to this app; verify them separately.',
     'Historical matches are evidence to review, not proof that the current work is affected.',
   ];
+  if (historyScanning) {
+    caveats.push(`Historical scan in progress: ${coverage.processed || coverage.scanned} of ${countLabel(coverage.requested, 'release issue')} checked so far.`);
+  }
 
   return {
     projectKey: snapshot.graph.projectKey,
@@ -74,6 +98,7 @@ export function buildCourtroomCases(snapshot) {
     riskLevel,
     blockers,
     blockedItems,
+    bufferedItems,
     highRiskCount,
     mediumRiskCount,
     shipCase,
@@ -136,13 +161,23 @@ export function historicalFindingsForCourtroom(contract) {
     });
   });
   const findings = [...findingsBySource.values()];
+  const sourceErrors = scans.flatMap((scan) => [
+    ...(scan.jiraStatus !== 'ok' ? [`${scan.issueKey} Jira history: ${scan.jiraStatus}`] : []),
+    ...(scan.confluenceStatus !== 'ok' ? [`${scan.issueKey} Confluence history: ${scan.confluenceStatus}`] : []),
+  ]);
   return {
     jiraFindings: findings.filter((finding) => finding.source === 'JIRA'),
     confluenceFindings: findings.filter((finding) => finding.source !== 'JIRA'),
-    confluenceStatus: contract?.status === 'ready' ? 'ok' : contract?.status || 'unknown',
+    confluenceStatus: contract?.status === 'ready' || contract?.status === 'empty'
+      ? 'ok'
+      : contract?.status || 'unknown',
     coverage: {
       scanned: Number(contract?.scannedCount) || 0,
       requested: Number(contract?.requestedCount) || 0,
+      failed: Number(contract?.failedCount) || 0,
+      processed: Number(contract?.processedCount) || 0,
     },
+    errors: Array.isArray(contract?.errors) ? contract.errors : [],
+    sourceErrors,
   };
 }

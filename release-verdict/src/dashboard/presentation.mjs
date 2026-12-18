@@ -1,3 +1,5 @@
+import { countLabel } from '../text.mjs';
+
 export function dashboardVersionSelection(versions, requestedVersionId) {
   if (!requestedVersionId) return '';
   return versions.some((version) => version.id === requestedVersionId)
@@ -40,7 +42,8 @@ export function ghostStoryRisk({ loading, historyLoading, error, graph, historic
   if (loading || historyLoading || (graph && !historicalRisk)) return 'LOADING';
   if (!historicalRisk || historicalRisk.status === 'unavailable') return 'UNKNOWN';
   const level = historicalRisk.highestRisk?.riskLevel;
-  if (level) return level;
+  if (level === 'HIGH' || level === 'MEDIUM') return level;
+  if (level === 'UNKNOWN' || historicalRisk.status === 'partial') return 'UNKNOWN';
   return historicalRisk.status === 'ready' || historicalRisk.status === 'empty' ? 'LOW' : 'UNKNOWN';
 }
 
@@ -83,4 +86,21 @@ export function defaultSpaceKey(spaces) {
     || list.find((space) => !isPersonal(space))
     || list[0];
   return preferred?.key || '';
+}
+
+/**
+ * The cascade count labels shown on Home, Blast, and Courtroom. All three read
+ * the same findings, so "2 impacted issues" can never differ between views or
+ * from the number of cards labeled Impacted.
+ */
+export function blastCountLabels(findings) {
+  const buffered = findings?.bufferedItems?.length || 0;
+  return {
+    late: countLabel(findings?.lateIssues?.length || 0, 'late issue'),
+    blockers: countLabel(findings?.activeBlockers?.length || 0, 'overdue blocker'),
+    lateBlockers: countLabel(findings?.activeBlockers?.length || 0, 'late blocker'),
+    impacted: countLabel(findings?.blockedItems?.length || 0, 'impacted issue'),
+    buffered: buffered ? countLabel(buffered, 'buffer-absorbed issue') : '',
+    owners: countLabel(findings?.affectedOwners?.length || 0, 'affected owner'),
+  };
 }

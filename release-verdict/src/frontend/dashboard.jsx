@@ -15,12 +15,23 @@ import ForgeReconciler, {
   Stack,
   Text,
   Textfield,
+  Tooltip,
   xcss,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
+import {
+  buildReleaseHistoryProgress,
+  evidenceStatus,
+  historicalRiskReason,
+  prioritizeHistoricalIssueKeys,
+  reusableHistoryRecords,
+  scanHistoricalIssuesInBatches,
+} from '../dashboard/history.mjs';
+import { historicalFindingsForCourtroom, buildCourtroomCases } from '../courtroom/logic.mjs';
 import { courtroomRiskBadge } from '../dashboard/risk.mjs';
 import {
+  blastCountLabels,
   blastStoryRisk,
   dashboardVersionSelection,
   defaultSpaceKey,
@@ -32,6 +43,7 @@ import {
 } from '../dashboard/presentation.mjs';
 import { countLabel } from '../text.mjs';
 import { BlastRadiusPanel } from './blast-radius';
+import { EvidenceNotice } from './evidence';
 
 const panelStyle = xcss({
   backgroundColor: 'elevation.surface',
@@ -147,20 +159,6 @@ const moduleCards = [
 
 const listOption = (label, value) => ({ label, value });
 
-function unavailableRisk(message) {
-  return {
-    contract: 'HistoricalRisk/v1',
-    status: 'unavailable',
-    requestedCount: 0,
-    scannedCount: 0,
-    failedCount: 0,
-    limitReached: false,
-    highestRisk: null,
-    scans: [],
-    errors: message ? [{ message }] : [],
-  };
-}
-
 function riskAppearance(level) {
   if (level === 'LOADING') return 'default';
   if (level === 'HIGH') return 'removed';
@@ -210,7 +208,8 @@ function formatRefreshTime(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString();
 }
 
-function historicalStatus(contract, loading) {
+function historicalStatus(contract, loading, evidence) {
+  if (evidence?.state === 'scanning' && evidence.progressLabel) return evidence.progressLabel;
   if (loading) return 'Scanning release history...';
   if (!contract || contract.status === 'unavailable') return 'HistoricalRisk unavailable';
   if (contract.status === 'empty') return 'No release issues to scan';
@@ -219,7 +218,10 @@ function historicalStatus(contract, loading) {
     ? 'Historical scan incomplete'
     : 'No historical matches returned';
   const coverage = `${contract.scannedCount}/${contract.requestedCount} issues`;
-  return `${highest.riskLevel} | ${highest.issueKey} | ${coverage}`;
+  const level = contract.status === 'partial' && highest.riskLevel === 'LOW'
+    ? 'UNKNOWN'
+    : highest.riskLevel;
+  return `${level} | ${highest.issueKey} | ${coverage}`;
 }
 
 function verdictStatus(verdict, loading, doneCount, releaseCount) {
@@ -230,15 +232,8 @@ function verdictStatus(verdict, loading, doneCount, releaseCount) {
   return `${doneCount}/${releaseCount} Done | verdict pending`;
 }
 
-function HistoricalRiskPanel({ contract, loading, siteUrl }) {
-  if (loading) {
-    return (
-      <Inline space="space.100" alignBlock="center">
-        <Spinner size="small" />
-        <Text>Checking historical risk for release issues...</Text>
-      </Inline>
-    );
-  }
+function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
+  if (loading) return <EvidenceNotice evidence={evidence} />;
 
   if (!contract || contract.status === 'unavailable') {
     const message = contract?.errors?.[0]?.message || 'The HistoricalRisk provider is not ready.';
@@ -250,9 +245,9 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
             Historical matches are evidence to review, not proof that the current work is affected.
           </Text>
         </SectionMessage>
-        <SectionMessage appearance="warning" title="Teamwork Graph unavailable/partial">
-          <Text>Historical results are not inferred from empty graph results.</Text>
-        </SectionMessage>
+        <Text color="color.text.subtle">
+          Teamwork Graph related work is unavailable; historical results are not inferred from empty graph results.
+        </Text>
       </Stack>
     );
   }
@@ -260,48 +255,31 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
   if (contract.status === 'empty') {
     return <Text>No Jira issues are in the selected release.</Text>;
   }
+  const highestRiskLevel = contract.status === 'partial' && contract.highestRisk?.riskLevel === 'LOW'
+    ? 'UNKNOWN'
+    : contract.highestRisk?.riskLevel;
 
   return (
     <Stack space="space.150">
-      {contract.status === 'partial' ? (
-        <SectionMessage appearance="warning" title="Historical scan is partial">
-          <Text>
-            {`Scanned ${contract.scannedCount} of ${countLabel(contract.requestedCount, 'release issue')}`}
-            {contract.limitReached
-              ? ` (the scan is capped at ${contract.scannedCount} issues per request, so ${contract.requestedCount - contract.scannedCount} were not scanned)`
-              : ''}
-            {contract.failedCount ? `; ${countLabel(contract.failedCount, 'scan')} failed` : ''}.
-            {' '}This is a partial result, not a clean bill of health; review the warnings before release.
-          </Text>
-        </SectionMessage>
-      ) : null}
-      <SectionMessage
-        appearance={contract.teamworkGraphStatus === 'ready' ? 'information' : 'warning'}
-        title={contract.teamworkGraphStatus === 'ready'
-          ? 'Teamwork Graph enrichment is available'
-          : contract.teamworkGraphStatus === 'partial'
-            ? 'Teamwork Graph enrichment is partial'
-            : 'Teamwork Graph unavailable'}
-      >
-        <Text>
-          {contract.teamworkGraphStatus === 'ready'
-            ? `${contract.teamworkGraphSourceCount} related graph source(s) loaded.`
-            : `${countLabel(contract.teamworkGraphSourceCount || 0, 'related graph source')} loaded; some lookups were empty or unavailable. Jira and Confluence results remain available.`}
-          {' '}Historical matches are evidence to review, not proof that the current work is affected.
-        </Text>
-      </SectionMessage>
-      {contract.teamworkGraphErrors?.map((message) => (
-        <SectionMessage key={message} appearance="warning" title="Teamwork Graph query warning">
-          <Text>{message}</Text>
-        </SectionMessage>
-      ))}
+      <EvidenceNotice evidence={evidence} title="Historical scan is partial" />
+      {/* Graph enrichment is extra context, not evidence: a quiet line, never a partial-evidence warning. */}
+      <Text color="color.text.subtle">
+        {contract.teamworkGraphStatus === 'ready'
+          ? contract.teamworkGraphSourceCount
+            ? `Teamwork Graph: ${countLabel(contract.teamworkGraphSourceCount, 'related source')} loaded.`
+            : 'Teamwork Graph: no related sources were needed for the current matches.'
+          : `Teamwork Graph related work unavailable (${contract.teamworkGraphErrors?.join('; ') || 'no related sources were returned'}). Jira and Confluence history is unaffected.`}
+        {' '}Historical matches are evidence to review, not proof that the current work is affected.
+      </Text>
       {contract.highestRisk ? (
         <Box xcss={panelStyle}>
           <Stack space="space.100">
             <Inline space="space.100" alignBlock="center">
-              <Lozenge appearance={riskAppearance(contract.highestRisk.riskLevel)}>
-                {contract.highestRisk.riskLevel} HISTORICAL RISK
-              </Lozenge>
+              <Tooltip content={highestRiskLevel === 'UNKNOWN' ? historicalRiskReason(contract) : contract.highestRisk.riskLevel}>
+                <Lozenge appearance={riskAppearance(highestRiskLevel)}>
+                  {highestRiskLevel} HISTORICAL RISK
+                </Lozenge>
+              </Tooltip>
               <Link
                 href={`${siteUrl}/browse/${encodeURIComponent(contract.highestRisk.issueKey)}`}
                 openNewTab
@@ -320,7 +298,16 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
               <Link href={`${siteUrl}/browse/${encodeURIComponent(scan.issueKey)}`} openNewTab>
                 {scan.issueKey}: {scan.summary}
               </Link>
-              <Lozenge appearance={riskAppearance(scan.riskLevel)}>{scan.riskLevel}</Lozenge>
+              {scan.riskLevel === 'UNKNOWN' ? (
+                <Tooltip content={historicalRiskReason({
+                  status: 'partial',
+                  requestedCount: 1,
+                  scannedCount: 1,
+                  scans: [scan],
+                })}>
+                  <Lozenge appearance={riskAppearance(scan.riskLevel)}>{scan.riskLevel}</Lozenge>
+                </Tooltip>
+              ) : <Lozenge appearance={riskAppearance(scan.riskLevel)}>{scan.riskLevel}</Lozenge>}
               <Text>{countLabel(scan.findingsCount, 'historical match', 'historical matches')}</Text>
             </Inline>
             {scan.findings.map((finding) => (
@@ -328,7 +315,9 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
                 {finding.url
                   ? <Link href={finding.url} openNewTab>{finding.title}</Link>
                   : <Text>{finding.title}</Text>}
-                <Text>{finding.snippet}</Text>
+                <Tooltip content={finding.fullSnippet || finding.snippet}>
+                  <Text>{finding.snippet}</Text>
+                </Tooltip>
                 {finding.teamworkGraph?.relatedJiraWorkItems?.map((item) => (
                   item.url
                     ? (
@@ -348,12 +337,6 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
                 ) : null}
               </Inline>
             ))}
-            {scan.teamworkGraphStatus !== 'ready' ? (
-              <Text>
-                Teamwork Graph {scan.teamworkGraphStatus === 'partial' ? 'partial' : 'unavailable'} for {scan.issueKey};
-                {` ${scan.teamworkGraphSourceCount || 0} related source(s) loaded; REST history is retained.`}
-              </Text>
-            ) : null}
             {scan.confluenceStatus !== 'ok' ? (
               <Text>Confluence results incomplete: {scan.confluenceStatus}</Text>
             ) : null}
@@ -363,15 +346,6 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
           </Stack>
         </Box>
       ))}
-      {contract.errors.map((error) => (
-        <SectionMessage
-          key={error.issueKey || error.message}
-          appearance="warning"
-          title={error.issueKey ? `${error.issueKey} history unavailable` : 'History provider warning'}
-        >
-          <Text>{error.message}</Text>
-        </SectionMessage>
-      ))}
     </Stack>
   );
 }
@@ -379,13 +353,16 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
 function CourtroomPanel({
   projectKey,
   versionId,
+  graph,
   blast,
+  historicalRisk,
+  historyLoading,
   doneCount,
   releaseCount,
   verdict,
   siteUrl,
+  evidence,
 }) {
-  const [snapshot, setSnapshot] = useState(null);
   const [spaces, setSpaces] = useState([]);
   const [spaceKey, setSpaceKey] = useState('');
   const [decision, setDecision] = useState('Delay Release');
@@ -400,20 +377,8 @@ function CourtroomPanel({
     let active = true;
     setLoading(true);
     setError('');
-    setSnapshot(null);
-    Promise.all([
-      invoke('loadCourtroomSnapshot', {
-        projectKey,
-        versionId,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      }),
-      invoke('listCourtroomSpaces').catch((spaceError) => ({
-        error: spaceError?.message || 'Could not load Confluence spaces.',
-      })),
-    ]).then(([evidence, availableSpaces]) => {
+    invoke('listCourtroomSpaces').then((availableSpaces) => {
       if (!active) return;
-      if (evidence?.error) throw new Error(evidence.error);
-      setSnapshot(evidence);
       if (availableSpaces?.error) {
         setError(availableSpaces.error);
         setSpaces([]);
@@ -427,7 +392,18 @@ function CourtroomPanel({
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [projectKey, versionId]);
+  }, []);
+
+  const history = historicalFindingsForCourtroom(historicalRisk);
+  const snapshot = graph && blast
+    ? {
+      graph,
+      blast,
+      history,
+      historicalRisk,
+      cases: buildCourtroomCases({ graph, blast, history }),
+    }
+    : null;
 
   const submitVerdict = async () => {
     setSaving(true);
@@ -437,6 +413,7 @@ function CourtroomPanel({
       const result = await invoke('saveCourtroomVerdict', {
         projectKey,
         versionId,
+        historicalRisk,
         verdict: decision,
         targetDate,
         rationale,
@@ -469,9 +446,10 @@ function CourtroomPanel({
       {loading ? (
         <Inline space="space.100" alignBlock="center">
           <Spinner size="small" />
-          <Text>Gathering live Jira and historical evidence...</Text>
+          <Text>Loading Confluence spaces...</Text>
         </Inline>
       ) : null}
+      <EvidenceNotice evidence={evidence} />
       {error ? (
         <SectionMessage appearance="error" title="Courtroom could not complete this action">
           <Text>{error}</Text>
@@ -511,9 +489,17 @@ function CourtroomPanel({
                     ? <Link href={finding.url} openNewTab>{finding.title}</Link>
                     : <Text>{finding.title}</Text>}
                   <Lozenge appearance={riskAppearance(finding.severity)}>{finding.severity}</Lozenge>
-                  <Text>{finding.snippet}</Text>
+                  <Tooltip content={finding.fullSnippet || finding.snippet}>
+                    <Text>{finding.snippet}</Text>
+                  </Tooltip>
                 </Inline>
-              )) : <Text>No matching historical evidence was returned.</Text>}
+              )) : historyLoading
+                ? <Text>Historical evidence is still being scanned.</Text>
+                : evidence?.state === 'partial'
+                  ? <Text>The historical scan was incomplete; review the warning above before treating this as a clean result.</Text>
+                  : historicalRisk?.status === 'unavailable'
+                    ? <Text>Historical evidence is unavailable; this is not a no-match result.</Text>
+                    : <Text>No matching historical evidence was returned.</Text>}
             </Stack>
           </Box>
           <Box xcss={panelStyle}>
@@ -552,7 +538,8 @@ function CourtroomPanel({
               />
               <Button
                 appearance="primary"
-                isDisabled={saving || loading || !spaceKey || !rationale.trim()}
+                isDisabled={saving || loading || historyLoading || !historicalRisk
+                  || historicalRisk.status === 'scanning' || !spaceKey || !rationale.trim()}
                 onClick={submitVerdict}
               >
                 {saving ? 'Saving verdict...' : 'Save verdict to Confluence'}
@@ -689,8 +676,9 @@ function Dashboard() {
   const [error, setError] = useState('');
   const [activePanel, setActivePanel] = useState('');
   const requestSequence = useRef(0);
+  const historyCache = useRef(new Map());
 
-  const loadProject = useCallback(async (key, selectedVersionId) => {
+  const loadProject = useCallback(async (key, selectedVersionId, forceHistoryRefresh = false) => {
     const requestId = ++requestSequence.current;
     setProjectKey(key);
     setLoading(true);
@@ -722,13 +710,24 @@ function Dashboard() {
       const issueKeys = currentGraph.nodes
         .filter((issue) => issue.inRelease)
         .map((issue) => issue.key);
-      setHistoryLoading(true);
+      const currentBlast = computeBlastRadius(currentGraph);
+      const selectionKey = `${selectedId}|${currentGraph.fixVersion || ''}|${[...issueKeys].sort().join(',')}`;
+      const cacheKey = (issueKey) => `${selectionKey}|${issueKey}`;
+      // Only successful scans are reused; a failed one is retried on this load.
+      const previouslyCached = new Map(issueKeys
+        .map((issueKey) => [issueKey, historyCache.current.get(cacheKey(issueKey))])
+        .filter(([, result]) => reusableHistoryRecords([result]).length));
+      const orderedKeys = prioritizeHistoricalIssueKeys(issueKeys, currentBlast, previouslyCached);
+      if (forceHistoryRefresh) {
+        issueKeys.forEach((issueKey) => historyCache.current.delete(cacheKey(issueKey)));
+      }
+      const selectionCache = new Map(forceHistoryRefresh ? [] : previouslyCached);
+      const needsScan = forceHistoryRefresh || orderedKeys.some((issueKey) => !selectionCache.has(issueKey));
+      setHistoricalRisk(buildReleaseHistoryProgress(
+        [...selectionCache.values()], issueKeys.length, selectionCache.size,
+      ));
+      setHistoryLoading(needsScan);
       setVerdictLoading(true);
-      const historyRequest = invoke('getReleaseHistoricalRisk', {
-        issueKeys,
-        versionName: currentGraph.fixVersion || '',
-      })
-        .catch((requestError) => unavailableRisk(requestError?.message || 'HistoricalRisk request failed.'));
       const verdictRequest = invoke('getSavedReleaseVerdict', {
         projectKey: key,
         fixVersion: currentGraph.fixVersion || '',
@@ -739,11 +738,39 @@ function Dashboard() {
         url: '',
         lastModified: null,
       }));
-      const [historyResult, verdictResult] = await Promise.all([historyRequest, verdictRequest]);
+
+      const historyRecords = await scanHistoricalIssuesInBatches(orderedKeys, {
+        cache: selectionCache,
+        scanIssue: async (issueKey) => {
+          const response = await invoke('getReleaseHistoricalRisk', {
+            issueKeys: [issueKey],
+            releaseIssueKeys: issueKeys,
+            versionName: currentGraph.fixVersion || '',
+          });
+          const scan = response?.scans?.find((item) => item.issueKey === issueKey);
+          if (scan) return { scan };
+          const failure = response?.errors?.find((item) => item.issueKey === issueKey);
+          return {
+            error: failure?.message || response?.errors?.[0]?.message
+              || 'HistoricalRisk provider returned no scan result.',
+          };
+        },
+        onProgress: (records) => {
+          if (requestId !== requestSequence.current) return;
+          records.forEach((record) => historyCache.current.set(cacheKey(record.issueKey), record));
+          setHistoricalRisk(buildReleaseHistoryProgress(records, issueKeys.length, records.length));
+        },
+        shouldContinue: () => requestId === requestSequence.current,
+      });
+
       if (requestId !== requestSequence.current) return;
-      setHistoricalRisk(historyResult);
-      setVerdict(verdictResult);
+      setHistoricalRisk(buildReleaseHistoryProgress(
+        historyRecords, issueKeys.length, historyRecords.length,
+      ));
       setHistoryLoading(false);
+      const verdictResult = await verdictRequest;
+      if (requestId !== requestSequence.current) return;
+      setVerdict(verdictResult);
       setVerdictLoading(false);
     } catch (requestError) {
       if (requestId === requestSequence.current) {
@@ -841,6 +868,8 @@ function Dashboard() {
       issueKey: '',
     }] : []),
   ].sort((left, right) => right.priority - left.priority || left.title.localeCompare(right.title));
+  // One shared evidence state: Home, Blast, Ghost, and Courtroom all read this.
+  const evidence = evidenceStatus({ historicalRisk, historyLoading, graph });
   const feedState = releaseFeedState({
     loading,
     historyLoading,
@@ -893,17 +922,31 @@ function Dashboard() {
     }),
     'judge-tools': toolsStoryRisk({ loading, error, graph }),
   };
+  // Every UNKNOWN badge explains itself: the real error, the exact scan gap, or
+  // the missing live data, never a bare label.
+  const unknownReason = (cardId) => {
+    if (error) return error;
+    if (cardId === 'ghost') return historicalRiskReason(historicalRisk, error);
+    if (cardId === 'courtroom') {
+      return evidence.reason || 'Courtroom needs the live Jira snapshot and a finished historical scan.';
+    }
+    if (cardId === 'butterfly') {
+      return evidence.graphWarning || 'The live Jira dependency snapshot is unavailable.';
+    }
+    return 'Live module data is unavailable.';
+  };
   const alertCount = feedState === 'loading'
     ? null
     : feedItems.filter((item) => item.priority >= 2).length;
 
+  const counts = blastCountLabels(blast?.findings);
   const statuses = {
     butterfly: loading
       ? 'Loading live Jira data...'
       : blast
-        ? `${countLabel(blast.findings.lateIssues.length, 'late issue')} · ${countLabel(blast.findings.activeBlockers.length, 'overdue blocker')} · ${blast.findings.blockedItems.length} impacted`
+        ? [counts.late, counts.blockers, counts.impacted, counts.buffered].filter(Boolean).join(' · ')
         : 'Live Jira data unavailable',
-    ghost: historicalStatus(historicalRisk, historyLoading),
+    ghost: historicalStatus(historicalRisk, historyLoading, evidence),
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),
     'judge-tools': graph
       ? `Seeder and 2 read-only MCP tools ready · ${releaseCount} live issues`
@@ -911,7 +954,7 @@ function Dashboard() {
   };
 
   const refresh = () => {
-    if (projectKey) loadProject(projectKey, versionId);
+    if (projectKey) loadProject(projectKey, versionId, true);
   };
 
   return (
@@ -988,11 +1031,19 @@ function Dashboard() {
                       <Lozenge appearance="default">Loading</Lozenge>
                     </Inline>
                   )
-                  : (
-                    <Lozenge appearance={riskAppearance(storyRisk[card.id])}>
-                      {storyRisk[card.id]}
-                    </Lozenge>
-                  )}
+                  : storyRisk[card.id] === 'UNKNOWN'
+                    ? (
+                      <Tooltip content={unknownReason(card.id)}>
+                        <Lozenge appearance={riskAppearance(storyRisk[card.id])}>
+                          {storyRisk[card.id]}
+                        </Lozenge>
+                      </Tooltip>
+                    )
+                    : (
+                      <Lozenge appearance={riskAppearance(storyRisk[card.id])}>
+                        {storyRisk[card.id]}
+                      </Lozenge>
+                    )}
               </Inline>
               <Text color="color.text.subtle">{statuses[card.id]}</Text>
             </Stack>
@@ -1059,10 +1110,7 @@ function Dashboard() {
           ) : null}
           {feedState === 'partial' ? (
             <SectionMessage appearance="warning" title="Release alerts are based on partial evidence">
-              <Text>
-                Some live Jira or Ghost history could not be scanned. Review the warnings before treating
-                an empty feed as a clean release.
-              </Text>
+              <Text>{evidence.warnings.join(' ')}</Text>
             </SectionMessage>
           ) : null}
           {feedState !== 'loading' && feedItems.length ? feedItems.map((item) => (
@@ -1127,21 +1175,33 @@ function Dashboard() {
 
           {activePanel === 'butterfly' ? (
             <BlastRadiusPanel
+              evidence={evidence}
               projectKey={projectKey}
               data={graph}
+              historicalRisk={historicalRisk}
+              historyLoading={historyLoading}
               loading={loading}
               error={error}
               onRefresh={refresh}
             />
           ) : null}
           {activePanel === 'ghost' ? (
-            <HistoricalRiskPanel contract={historicalRisk} loading={historyLoading} siteUrl={siteUrl} />
+            <HistoricalRiskPanel
+              contract={historicalRisk}
+              loading={historyLoading}
+              siteUrl={siteUrl}
+              evidence={evidence}
+            />
           ) : null}
           {activePanel === 'courtroom' ? (
             <CourtroomPanel
+              evidence={evidence}
               projectKey={projectKey}
               versionId={versionId}
-              blast={blast ? { ...blast, historicalRisk } : null}
+              graph={graph}
+              blast={blast}
+              historicalRisk={historicalRisk}
+              historyLoading={historyLoading}
               doneCount={doneCount}
               releaseCount={releaseCount}
               verdict={verdict}

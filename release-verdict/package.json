@@ -13,6 +13,7 @@
     "eslint-plugin-react-hooks": "^4.6.0"
   },
   "dependencies": {
+    "@codegeist/ghost-core": "file:../packages/ghost-core",
     "@forge/api": "^8.6.0",
     "@forge/bridge": "7.5.0-next.7",
     "@forge/react": "12.6.1-next.2",

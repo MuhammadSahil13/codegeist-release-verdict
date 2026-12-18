@@ -4,6 +4,11 @@ import {
   buildHistoricalRiskContract,
   unavailableHistoricalRiskContract,
 } from '../src/contracts/historical-risk.mjs';
+import {
+  buildReleaseHistoryProgress,
+  prioritizeHistoricalIssueKeys,
+  scanHistoricalIssuesInBatches,
+} from '../src/dashboard/history.mjs';
 
 const scan = (issueKey, riskLevel, overrides = {}) => ({
   issueKey,
@@ -54,17 +59,91 @@ test('HistoricalRisk contract does not report low risk when Jira history search 
   assert.equal(result.highestRisk.jiraStatus, 'unavailable (HTTP 403)');
 });
 
-test('HistoricalRisk contract keeps low risk unknown when Teamwork Graph is partial', () => {
+test('HistoricalRisk marks source failures partial with scanned and total counts', () => {
+  const result = buildHistoricalRiskContract([
+    scan('KAN-1', 'UNKNOWN', { confluenceStatus: 'unavailable (HTTP 403)' }),
+  ], 1);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.scannedCount, 1);
+  assert.equal(result.requestedCount, 1);
+});
+
+test('HistoricalRisk keeps optional Teamwork Graph status separate from source completeness', () => {
   const result = buildHistoricalRiskContract([
     scan('KAN-5', 'LOW', {
       teamworkGraph: { status: 'partial', sourceCount: 2, errors: ['No graph rows returned.'] },
     }),
   ], 1);
 
-  assert.equal(result.status, 'partial');
-  assert.equal(result.highestRisk.riskLevel, 'UNKNOWN');
+  assert.equal(result.status, 'ready');
+  assert.equal(result.highestRisk.riskLevel, 'LOW');
   assert.equal(result.teamworkGraphSourceCount, 2);
   assert.deepEqual(result.teamworkGraphErrors, ['No graph rows returned.']);
+});
+
+test('release scan progress preserves full match counts and stays loading until all chunks finish', () => {
+  const contract = buildReleaseHistoryProgress([{
+    issueKey: 'KAN-1',
+    scan: {
+      summary: 'Checkout',
+      riskLevel: 'HIGH',
+      findingsCount: 7,
+      findings: [{ id: 'PAY-1' }, { id: 'PAY-2' }, { id: 'PAY-3' }],
+      jiraStatus: 'ok',
+      confluenceStatus: 'ok',
+      teamworkGraphStatus: 'unavailable',
+    },
+  }], 27, 1);
+
+  assert.equal(contract.status, 'scanning');
+  assert.equal(contract.processedCount, 1);
+  assert.equal(contract.requestedCount, 27);
+  assert.equal(contract.scannedCount, 1);
+  assert.equal(contract.highestRisk.findingsCount, 7);
+});
+
+test('release history requests scan all 27 issues in bounded batches and reuse per-issue cache', async () => {
+  const keys = Array.from({ length: 27 }, (_, index) => `KAN-${index + 1}`);
+  const cache = new Map();
+  const progress = [];
+  let active = 0;
+  let maximumActive = 0;
+  let calls = 0;
+  const scanIssue = async (issueKey) => {
+    calls += 1;
+    active += 1;
+    maximumActive = Math.max(maximumActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    active -= 1;
+    return { scan: { issueKey, riskLevel: 'LOW' } };
+  };
+
+  const records = await scanHistoricalIssuesInBatches(keys, {
+    cache,
+    scanIssue,
+    onProgress: (completed) => progress.push(completed.length),
+  });
+  assert.equal(records.length, 27);
+  assert.equal(calls, 27);
+  assert.ok(maximumActive <= 3);
+  assert.deepEqual(progress, [0, 3, 6, 9, 12, 15, 18, 21, 24, 27]);
+
+  const cached = await scanHistoricalIssuesInBatches(keys, { cache, scanIssue });
+  assert.equal(cached.length, 27);
+  assert.equal(calls, 27);
+});
+
+test('historical scan prioritizes cached high risks, late blockers, then high Jira priority', () => {
+  const order = prioritizeHistoricalIssueKeys(['KAN-1', 'KAN-2', 'KAN-3', 'KAN-4'], {
+    items: [{ key: 'KAN-3', priority: 'Highest' }],
+    findings: {
+      activeBlockers: [{ key: 'KAN-2' }],
+      lateIssues: [{ key: 'KAN-2' }],
+      blockedItems: [],
+      bufferedItems: [],
+    },
+  }, new Map([['KAN-4', { scan: { riskLevel: 'HIGH' } }]]));
+  assert.deepEqual(order, ['KAN-4', 'KAN-2', 'KAN-3', 'KAN-1']);
 });
 
 test('HistoricalRisk contract exposes a graceful unavailable stub', () => {

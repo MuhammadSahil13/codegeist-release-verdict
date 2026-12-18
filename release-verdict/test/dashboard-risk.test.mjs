@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { courtroomRiskBadge } from '../src/dashboard/risk.mjs';
+import { ghostStoryRisk } from '../src/dashboard/presentation.mjs';
 
 const blast = {
   findings: {
@@ -37,4 +38,17 @@ test('complete live data without blockers or history can be low risk', () => {
     historyLoading: false,
     error: null,
   }), 'LOW');
+});
+
+test('a partial release scan cannot display a low-risk Ghost badge', () => {
+  assert.equal(ghostStoryRisk({
+    loading: false,
+    historyLoading: false,
+    error: null,
+    graph: {},
+    historicalRisk: {
+      status: 'partial',
+      highestRisk: { riskLevel: 'LOW' },
+    },
+  }), 'UNKNOWN');
 });

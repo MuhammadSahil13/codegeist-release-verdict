@@ -5,23 +5,27 @@ import {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
+import { dependencyGraphWarning } from '../dashboard/history.mjs';
+import { EvidenceNotice } from './evidence';
+import { blastCountLabels } from '../dashboard/presentation.mjs';
 import { countLabel } from '../text.mjs';
 const cardBase = { padding: 'space.150', borderWidth: 'border.width', borderRadius: 'radius.small' };
 const card = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border' });
 const lateCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.danger' });
 const impactedCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.warning' });
 const simulatedCard = xcss({ ...cardBase, borderStyle: 'dashed', borderColor: 'color.border.information' });
-const byState = { late: lateCard, impacted: impactedCard, neutral: card };
+const byState = { late: lateCard, impacted: impactedCard, buffered: card, neutral: card };
 const compactCardBase = { ...cardBase, width: '240px', maxWidth: '100%' };
 const compactCard = xcss({ ...compactCardBase, borderStyle: 'solid', borderColor: 'color.border' });
 const compactLateCard = xcss({ ...compactCardBase, borderStyle: 'solid', borderColor: 'color.border.danger' });
 const compactImpactedCard = xcss({ ...compactCardBase, borderStyle: 'solid', borderColor: 'color.border.warning' });
 const compactSimulatedCard = xcss({ ...compactCardBase, borderStyle: 'dashed', borderColor: 'color.border.information' });
-const compactByState = { late: compactLateCard, impacted: compactImpactedCard, neutral: compactCard };
-const states = { late: 'removed', impacted: 'moved', neutral: 'default' };
+const compactByState = { late: compactLateCard, impacted: compactImpactedCard, buffered: compactCard, neutral: compactCard };
+const states = { late: 'removed', impacted: 'moved', buffered: 'default', neutral: 'default' };
 const changeLabel = (item) => item.done ? 'Done'
   : item.state === 'late' ? item.simulated ? `Simulated +${item.simulated} days` : `${item.daysLate} days late`
-    : item.state === 'impacted' ? (item.impactedDate ? `Impacted: ${item.impactedDate}` : 'Blocked: no date')
+    : item.state === 'impacted' ? `Impacted: ${item.impactedDate || 'date unknown'}`
+      : item.state === 'buffered' ? `Buffer absorbed: ${item.absorbedSlack} days`
       : item.absorbedSlack ? `${item.absorbedSlack} days of delay absorbed` : 'No projected delay';
 function IssueCard({ issue, baseline, critical, inspect, siteUrl, compact = false }) {
   const changed = baseline && (baseline.state !== issue.state || baseline.impactedDate !== issue.impactedDate);
@@ -63,6 +67,7 @@ export function BlastRadiusPanel({
   data,
   loading,
   error,
+  evidence,
   onRefresh,
 }) {
   const [simKey, setSimKey] = useState('');
@@ -70,6 +75,7 @@ export function BlastRadiusPanel({
   const [layout, setLayout] = useState('graph');
   const [group, setGroup] = useState('');
   const [hideNeutral, setHideNeutral] = useState(false);
+  const [showUnrelated, setShowUnrelated] = useState(false);
   const [detail, setDetail] = useState('');
   const [offset, setOffset] = useState(0);
   const [stepsPerView, setStepsPerView] = useState(4);
@@ -81,13 +87,21 @@ export function BlastRadiusPanel({
   const shown = sim ?? live;
   const issueDetails = shown?.items.find((issue) => issue.key === detail);
   const groups = [...new Set((shown?.items ?? []).flatMap((issue) => issue.groups))].sort();
+  const cascadeKeys = new Set(shown?.findings.cascadeKeys || []);
+  const unrelatedCount = (shown?.items || [])
+    .filter((issue) => issue.state === 'neutral' && !cascadeKeys.has(issue.key)).length;
   const filtered = (shown?.items ?? []).filter((issue) => (!group || issue.groups.includes(group))
+    && (showUnrelated || cascadeKeys.has(issue.key))
     && (!hideNeutral || issue.state !== 'neutral'));
   const levels = [...new Set(filtered.map((issue) => issue.level))].sort((a, b) => a - b);
   const visibleLevels = levels.slice(offset, offset + stepsPerView);
-  const affectedKeys = new Set(shown?.findings.blockedItems.map((issue) => issue.key) ?? []);
+  const affectedKeys = new Set([
+    ...(shown?.findings.blockedItems.map((issue) => issue.key) ?? []),
+    ...(shown?.findings.bufferedItems.map((issue) => issue.key) ?? []),
+  ]);
   const affectedGroups = [...new Set((shown?.items ?? [])
     .filter((issue) => affectedKeys.has(issue.key)).flatMap((issue) => issue.groups))].sort();
+  const counts = blastCountLabels(shown?.findings);
   const pageStart = Math.floor(offset / 30) * 30;
   const renderIssue = (issue, compact = false) => (
     <IssueCard key={issue.key} issue={issue} baseline={sim ? baseByKey.get(issue.key) : null}
@@ -107,27 +121,33 @@ export function BlastRadiusPanel({
             </Inline>
             {loading ? <Inline space="space.100"><Spinner size="small" /><Text>Reading Jira issues and dependency links...</Text></Inline> : null}
             {error ? <SectionMessage title="Could not load Blast Radius" appearance="error"><Text>{error}</Text></SectionMessage> : null}
+            {/* Same shared evidence state as Home, Ghost, and Courtroom. */}
+            <EvidenceNotice evidence={evidence} title="Ghost history is incomplete" />
             {data && shown ? (
               <Stack space="space.200">
                 <Text>Computed {new Date(data.computedAt).toLocaleString()} | {data.nodes.length} visible issues loaded ({data.releaseCount} in selection)</Text>
                 {data.partial || data.limited ? <SectionMessage appearance="warning" title="Partial graph">
-                  <Text>{data.limited ? 'The linked-issue limit was reached. Narrow the selection to see more of its dependency chain.' : 'A linked issue request failed. Refresh before using this for a release decision.'}</Text>
+                  <Text>{dependencyGraphWarning(data)}</Text>
                 </SectionMessage> : null}
                 {shown.cycles.length ? <SectionMessage appearance="warning" title="Dependency cycle detected">
                   <Text>{shown.cycles.map((path) => path.join(' -> ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
                 </SectionMessage> : null}
                 <Inline space="space.150" shouldWrap>
                   {/* Late issues = every card the cascade marks late; blockers = the subset that still blocks open work. */}
-                  <Lozenge appearance="removed">{countLabel(shown.findings.lateIssues.length, 'late issue')}</Lozenge>
-                  <Lozenge appearance="removed">{countLabel(shown.findings.activeBlockers.length, 'late blocker')}</Lozenge>
-                  <Lozenge appearance="moved">{countLabel(shown.findings.blockedItems.length, 'impacted issue')}</Lozenge>
-                  <Lozenge>{countLabel(shown.findings.affectedOwners.length, 'affected owner')}</Lozenge>
+                  <Lozenge appearance="removed">{counts.late}</Lozenge>
+                  <Lozenge appearance="removed">{counts.lateBlockers}</Lozenge>
+                  <Lozenge appearance="moved">{counts.impacted}</Lozenge>
+                  {counts.buffered ? <Lozenge>{counts.buffered}</Lozenge> : null}
+                  <Lozenge>{counts.owners}</Lozenge>
                   {shown.findings.unassignedTicketKeys.length
-                    ? <Lozenge>{`${countLabel(shown.findings.unassignedTicketKeys.length, 'unassigned issue')}: ${shown.findings.unassignedTicketKeys.join(', ')}`}</Lozenge>
+                    ? <Lozenge>{countLabel(shown.findings.unassignedTicketKeys.length, 'unassigned issue')}</Lozenge>
                     : null}
                   <Text>Earliest safe release date: {shown.findings.impliedReleaseDate ?? 'No date'}
                     {shown.uncertainReleaseDate || data.partial || data.limited || shown.cycles.length ? ' (incomplete evidence)' : ''}</Text>
                 </Inline>
+                {shown.findings.unassignedTicketKeys.length ? (
+                  <Text>Unassigned: {shown.findings.unassignedTicketKeys.join(', ')}</Text>
+                ) : null}
                 {shown.findings.affectedOwners.length ? (
                   <Stack space="space.050">
                     <Text>
@@ -148,21 +168,16 @@ export function BlastRadiusPanel({
                 ) : null}
                 {data.teamworkGraph && shown.findings.affectedOwners.length ? (
                   <SectionMessage
-                    appearance={data.teamworkGraph.status === 'ready' ? 'information' : 'warning'}
+                    appearance={data.teamworkGraph.failed ? 'warning' : 'information'}
                     title={data.teamworkGraph.status === 'ready'
                       ? 'Affected teams enriched from Teamwork Graph'
-                      : data.teamworkGraph.status === 'partial'
-                        ? 'Teamwork Graph enrichment is partial'
-                        : 'Teamwork Graph unavailable'}
+                      : 'Team enrichment unavailable from Teamwork Graph'}
                   >
                     <Text>
                       {data.teamworkGraph.status === 'ready'
                         ? `${countLabel(data.teamworkGraph.sourceCount, 'team relationship')} loaded.`
-                        : `${countLabel(data.teamworkGraph.sourceCount, 'team relationship')} loaded${data.teamworkGraph.reason ? ` (${data.teamworkGraph.reason.replace(/\.$/, '')})` : ''}. The Jira REST dependency cascade and owners above are unaffected; empty graph results are not treated as a clean bill of health.`}
+                        : `${data.teamworkGraph.reason || 'No team data was returned.'} Owners above come from Jira assignees and the dependency cascade is unaffected.`}
                     </Text>
-                    {data.teamworkGraph.errors?.map((message) => (
-                      <Text key={message}>{message}</Text>
-                    ))}
                   </SectionMessage>
                 ) : null}
                 {affectedGroups.length ? <Text>Affected components or labels: {affectedGroups.join(', ')}</Text> : null}
@@ -195,6 +210,15 @@ export function BlastRadiusPanel({
                     <Button isSelected={layout === 'list'} onClick={() => { setLayout('list'); setOffset(0); }}>Accessible list</Button>
                     <Button isSelected={hideNeutral} onClick={() => { setHideNeutral(!hideNeutral); setOffset(0); }}>Hide unaffected</Button>
                   </ButtonGroup>
+                  {unrelatedCount ? (
+                    <Button
+                      appearance="subtle"
+                      isSelected={showUnrelated}
+                      onClick={() => { setShowUnrelated(!showUnrelated); setOffset(0); }}
+                    >
+                      {showUnrelated ? `Hide ${unrelatedCount} unrelated "No projected delay" issues` : `Show ${unrelatedCount} unrelated "No projected delay" issues`}
+                    </Button>
+                  ) : null}
                   {groups.length ? <Stack space="space.050"><Label labelFor="issue-group">Component or label</Label>
                     <Select inputId="issue-group" isClearable
                       options={groups.map((name) => listOption(name, name))}

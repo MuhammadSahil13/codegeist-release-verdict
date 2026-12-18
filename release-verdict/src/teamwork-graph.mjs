@@ -146,11 +146,16 @@ function describeGraphGap({ requested, succeeded, empty, failed, truncated, sour
 }
 
 function makeGraphStatus({ requested, succeeded, empty, failed, truncated, sourceCount, errors = [] }, subject = 'related source') {
-  const status = requested === 0 || succeeded === 0
-    ? 'unavailable'
-    : failed || empty || truncated || sourceCount === 0
+  const status = requested === 0
+    ? errors.length ? 'unavailable' : 'ready'
+    : succeeded === 0
+      ? 'unavailable'
+      : failed || empty || truncated || sourceCount === 0
       ? 'partial'
       : 'ready';
+  const reason = status === 'ready'
+    ? ''
+    : describeGraphGap({ requested, succeeded, empty, failed, truncated, sourceCount }, subject);
   return {
     status,
     requested,
@@ -163,7 +168,7 @@ function makeGraphStatus({ requested, succeeded, empty, failed, truncated, sourc
     // Concrete reason for a partial/unavailable status, shown next to the counts.
     reason: status === 'ready'
       ? ''
-      : describeGraphGap({ requested, succeeded, empty, failed, truncated, sourceCount }, subject),
+      : [reason, ...errors].filter(Boolean).join(' '),
     message: status === 'ready'
       ? ''
       : 'Teamwork Graph unavailable/partial; Jira and Confluence REST results remain visible, and empty graph results are not treated as a clean bill of health.',
@@ -230,7 +235,12 @@ export async function enrichGhostFindings({
     return {
       jiraFindings: jira,
       confluenceFindings: pages,
-      status: makeGraphStatus(metrics),
+      status: makeGraphStatus({
+        ...metrics,
+        requested: 1,
+        failed: 1,
+        errors: ['Cloud ID is unavailable for Teamwork Graph enrichment.'],
+      }),
     };
   }
 
@@ -308,6 +318,9 @@ export async function enrichAffectedOwnersWithTeams(owners, { request = graphReq
   const metrics = {
     requested: 0, succeeded: 0, empty: 0, failed: 0, truncated: 0, sourceCount: 0, errors: [],
   };
+  if (ownerList.length && !eligible.length) {
+    metrics.errors.push('No affected owner account IDs were available for team lookup.');
+  }
 
   await Promise.all(eligible.map(async (owner) => {
     const userAri = `ari:cloud:identity::user/${owner.ownerId}`;

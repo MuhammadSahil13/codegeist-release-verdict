@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
-import { extractAdfText } from '../resolvers/ghost';
+import { extractAdfText } from '../resolvers/ghost-matching.mjs';
+import { completeExcerpt } from '../text.mjs';
 
 function stripHtml(html) {
   if (!html) return '';
@@ -138,7 +139,7 @@ export async function searchPastMistakesByKeywords(payload) {
       confluenceMatches = (data.results || []).map((item) => ({
         id: item.content?.id || null,
         title: item.title || item.content?.title || 'Untitled Page',
-        excerpt: stripHtml(item.excerpt || '').slice(0, 500),
+        excerpt: completeExcerpt(stripHtml(item.excerpt || ''), 500),
         url: item.content?._links?.webui || item.url || '',
         lastModified: item.lastModified || null,
       }));

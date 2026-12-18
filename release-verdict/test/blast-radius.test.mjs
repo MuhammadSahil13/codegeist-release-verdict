@@ -29,6 +29,7 @@ test('T1: overdue source propagates through the release and into Marketing', () 
   assert.equal(node(r, 'APP-2').impactedDate, '2026-12-17');
   assert.equal(node(r, 'MKT-1').impactedDate, '2026-12-19');
   assert.ok(r.findings.affectedOwners.some((owner) => owner.name === 'Meena'));
+  assert.equal(r.findings.blockedItems.length, r.items.filter((item) => item.state === 'impacted').length);
 });
 
 test('T2: a three-day simulation recomputes without mutating the live fixture', () => {
@@ -54,10 +55,26 @@ test('T4: existing slack absorbs a slip; only overflow propagates', () => {
   const input = make();
   input.nodes[1].plannedDate = '2026-12-19';
   const live = computeBlastRadius(input);
-  assert.equal(node(live, 'APP-2').state, 'neutral');
+  assert.equal(node(live, 'APP-2').state, 'buffered');
   assert.equal(node(live, 'APP-2').absorbedSlack, 2);
+  assert.deepEqual(live.findings.bufferedItems.map((item) => item.key), ['APP-2']);
+  assert.deepEqual(live.findings.blockedItems.map((item) => item.key), ['APP-3', 'MKT-1']);
   const sim = computeBlastRadius(input, { key: 'APP-1', days: 3 });
   assert.equal(node(sim, 'APP-2').impactedDate, '2026-12-20');
+});
+
+test('impacted owner counts match assignee labels and unrelated roots stay outside the cascade', () => {
+  const input = make();
+  input.nodes.push(
+    issue('APP-99', '2026-12-20', { inRelease: false }),
+  );
+  Object.assign(input.nodes[1], { assignee: 'khushalsai', ownerId: 'account-1' });
+  Object.assign(input.nodes[2], { assignee: 'khushalsai', ownerId: null });
+  const result = computeBlastRadius(input);
+  const owner = result.findings.affectedOwners.find((item) => item.name === 'khushalsai');
+  assert.deepEqual(owner.ticketKeys.sort(), ['APP-2', 'APP-3']);
+  assert.equal(result.findings.affectedOwners.filter((item) => item.name === 'khushalsai').length, 1);
+  assert.ok(!result.findings.cascadeKeys.includes('APP-99'));
 });
 
 test('T5: adding new upstream dependencies updates shared findings', () => {
@@ -156,7 +173,7 @@ test('live normalization uses due dates only; simulations still shift the chain'
     dateIssue('APP-1', '2026-12-14', [outward('APP-2')]),
     dateIssue('APP-2', '2026-12-16', [inward('APP-1')]),
   ] }), { projectKey: 'APP', now: new Date('2026-12-16T12:00:00Z') });
-  assert.equal(node(computeBlastRadius(graph), 'APP-2').state, 'neutral');
+  assert.equal(node(computeBlastRadius(graph), 'APP-2').state, 'buffered');
   assert.equal(node(computeBlastRadius(graph, { key: 'APP-1', days: 3 }), 'APP-2').impactedDate, '2026-12-19');
   assert.equal(computeBlastRadius(graph).findings.fixVersion, '');
 });

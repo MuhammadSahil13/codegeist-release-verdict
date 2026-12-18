@@ -53,8 +53,33 @@ the keyboard-friendly list link back to Jira.
 
 The MCP actions `check_release_readiness` and `get_historical_risks` are
 read-only. Third-party MCP access is disabled by default; enable tools per
-installation in Atlassian Administration. Release history scans are limited to
-ten issues per request, and the app does not ingest test/QA outcomes.
+installation in Atlassian Administration. Release history scans all selected
+issues in bounded batches, show progress, and cache per-issue results for the
+current selection. The app does not ingest test/QA outcomes.
+
+Judges should install this integrated app only. The standalone Ghost app under
+`apps/ghost-of-projects-past/` is optional and creates a second issue panel if
+installed alongside this app; both panels use the shared Ghost matcher and
+Jira/Confluence evidence contract.
+
+If both Ghost apps are installed, Jira shows two panels per ticket. They do not
+disagree: matching, scoring, evidence, the match count, banner, snippets and the
+"Mitigation check" controls all come from `packages/ghost-core/` (including its
+shared `labels.mjs`), and both save to the same Jira issue property. The only
+difference is that this app adds Teamwork Graph related-work lines under a
+match; those never change the count or the evidence set. Install only this app
+to get exactly one Ghost panel per ticket.
+
+Evidence status is one shared state (`evidenceStatus()` in
+`src/dashboard/history.mjs`) read by Home, Blast, Ghost and Courtroom. The
+release scan covers every selected issue (highest-risk, late and blocking
+issues first, three requests at a time, one automatic retry per issue) and shows
+"Scanning n/total". A partial warning appears only when an issue scan or a
+Jira/Confluence source really failed, with the exact scanned/total counts and
+the reason. Failed scans are retried on the next load; successful ones are
+cached for the current selection. Teamwork Graph team and related-work lookups
+are enrichment, not evidence: when they return nothing they show a quiet note
+with the reason and never turn the evidence status partial.
 
 Teamwork Graph uses curated, paginated GraphQL queries as the current user to
 enrich Ghost matches with related Jira work, linked Confluence pages and
