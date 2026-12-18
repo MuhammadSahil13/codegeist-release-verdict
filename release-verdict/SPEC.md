@@ -21,3 +21,13 @@
 - The app does not supply test/QA pass data. Teamwork Graph may be partial when relationships are empty, unavailable, or inaccessible; it is not a clean bill of health.
 - MCP external exposure is disabled until enabled by a site/org administrator.
 - A Jira or Confluence permission failure is reported; missing evidence is never treated as proof of low risk.
+
+## Presentation rules
+
+- Counts: Blast reports late issues (every card the cascade marks late) separately from late blockers (late issues that still block open work). Affected owners are real assignees only; unassigned impacted issues are listed separately. All count labels use singular/plural grammar ("1 late blocker").
+- Ghost: one count (`findingsCount`) is used by the headline, the evidence heading, and the dashboard. Confluence blueprint pages ("Template - ...") and pages sharing no keyword with the ticket are not evidence. Snippets end on a word boundary with an ellipsis. Related Jira links from Teamwork Graph show an assignee (filled from Jira REST when the graph omits it) or "Unassigned".
+- Teamwork Graph: a not-ready status carries a `reason` with exact counts (for example, "1 of 1 lookup returned no team membership"). Empty team lookups are a partial result, and the REST cascade stays visible.
+- Courtroom: Ship case holds positive evidence only and Don't Ship holds negative evidence only. Neutral limits (no test/QA data, matches are not proof) are caveats. An incomplete scan or graph is never listed as a positive.
+- Loading: story cards show a loading state until their data arrives; `UNKNOWN` means a finished but incomplete or unavailable result. The Ghost panel shows a skeleton with explanatory text while scanning.
+- Confluence space selectors are labelled "Confluence space" and show the space name, with the key or personal-space marker beside it.
+- Installing a standalone app from `apps/` next to this app adds a second panel for that module. Install only this app for judging.

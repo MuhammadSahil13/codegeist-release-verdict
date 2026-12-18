@@ -21,9 +21,15 @@ import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import { courtroomRiskBadge } from '../dashboard/risk.mjs';
 import {
+  blastStoryRisk,
   dashboardVersionSelection,
+  ghostStoryRisk,
   releaseFeedState,
+  releaseRiskSentence,
+  spaceOptionLabel,
+  toolsStoryRisk,
 } from '../dashboard/presentation.mjs';
+import { countLabel } from '../text.mjs';
 import { BlastRadiusPanel } from './blast-radius';
 
 const panelStyle = xcss({
@@ -155,6 +161,7 @@ function unavailableRisk(message) {
 }
 
 function riskAppearance(level) {
+  if (level === 'LOADING') return 'default';
   if (level === 'HIGH') return 'removed';
   if (level === 'MEDIUM') return 'warning';
   if (level === 'UNKNOWN') return 'inprogress';
@@ -162,6 +169,7 @@ function riskAppearance(level) {
 }
 
 function riskDotColor(level) {
+  if (level === 'LOADING') return 'color.background.neutral';
   if (level === 'HIGH') return 'color.background.accent.red.bolder';
   if (level === 'MEDIUM' || level === 'UNKNOWN') return 'color.background.accent.orange.bolder';
   return 'color.background.accent.green.bolder';
@@ -257,8 +265,12 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
       {contract.status === 'partial' ? (
         <SectionMessage appearance="warning" title="Historical scan is partial">
           <Text>
-            Scanned {contract.scannedCount} of {contract.requestedCount} issues.
-            Some historical results are incomplete; review the warnings before release.
+            {`Scanned ${contract.scannedCount} of ${countLabel(contract.requestedCount, 'release issue')}`}
+            {contract.limitReached
+              ? ` (the scan is capped at ${contract.scannedCount} issues per request, so ${contract.requestedCount - contract.scannedCount} were not scanned)`
+              : ''}
+            {contract.failedCount ? `; ${countLabel(contract.failedCount, 'scan')} failed` : ''}.
+            {' '}This is a partial result, not a clean bill of health; review the warnings before release.
           </Text>
         </SectionMessage>
       ) : null}
@@ -273,7 +285,7 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
         <Text>
           {contract.teamworkGraphStatus === 'ready'
             ? `${contract.teamworkGraphSourceCount} related graph source(s) loaded.`
-            : `${contract.teamworkGraphSourceCount || 0} related graph source(s) loaded; some lookups were empty or unavailable. Jira and Confluence results remain available.`}
+            : `${countLabel(contract.teamworkGraphSourceCount || 0, 'related graph source')} loaded; some lookups were empty or unavailable. Jira and Confluence results remain available.`}
           {' '}Historical matches are evidence to review, not proof that the current work is affected.
         </Text>
       </SectionMessage>
@@ -308,7 +320,7 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
                 {scan.issueKey}: {scan.summary}
               </Link>
               <Lozenge appearance={riskAppearance(scan.riskLevel)}>{scan.riskLevel}</Lozenge>
-              <Text>{scan.findingsCount} historical matches</Text>
+              <Text>{countLabel(scan.findingsCount, 'historical match', 'historical matches')}</Text>
             </Inline>
             {scan.findings.map((finding) => (
               <Inline key={`${scan.issueKey}-${finding.id}`} space="space.100" shouldWrap>
@@ -320,11 +332,10 @@ function HistoricalRiskPanel({ contract, loading, siteUrl }) {
                   item.url
                     ? (
                       <Link key={`${scan.issueKey}-${item.key}`} href={item.url} openNewTab>
-                        Related Jira work: {item.key} | {item.summary}
-                        {item.assignee ? ` | Assignee: ${item.assignee}` : ''}
+                        {`Related Jira work: ${item.key} | ${item.summary} | Assignee: ${item.assignee || 'Unassigned'}`}
                       </Link>
                     )
-                    : <Text key={`${scan.issueKey}-${item.key}`}>Related Jira work: {item.key} | {item.summary}</Text>
+                    : <Text key={`${scan.issueKey}-${item.key}`}>{`Related Jira work: ${item.key} | ${item.summary} | Assignee: ${item.assignee || 'Unassigned'}`}</Text>
                 ))}
                 {finding.teamworkGraph?.linkedConfluencePages?.map((page) => (
                   page.url
@@ -471,16 +482,25 @@ function CourtroomPanel({
             <Box xcss={panelStyle}>
               <Stack space="space.100">
                 <Heading size="small">Ship case</Heading>
-                {shipCase.map((item, index) => <Text key={`ship-${index}`}>{item}</Text>)}
+                {shipCase.length
+                  ? shipCase.map((item, index) => <Text key={`ship-${index}`}>{item}</Text>)
+                  : <Text>No positive evidence is available from the connected sources yet.</Text>}
               </Stack>
             </Box>
             <Box xcss={panelStyle}>
               <Stack space="space.100">
                 <Heading size="small">Don&apos;t ship case</Heading>
-                {dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)}
+                {dontShipCase.length
+                  ? dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)
+                  : <Text>No blocking evidence was found in the connected sources.</Text>}
               </Stack>
             </Box>
           </Inline>
+          {(snapshot?.cases?.caveats || []).length ? (
+            <Stack space="space.050">
+              {snapshot.cases.caveats.map((item) => <Text key={item} color="color.text.subtle">{item}</Text>)}
+            </Stack>
+          ) : null}
           <Box xcss={panelStyle}>
             <Stack space="space.100">
               <Heading size="small">Historical evidence</Heading>
@@ -508,11 +528,12 @@ function CourtroomPanel({
                 value={listOption(decision, decision)}
                 onChange={(option) => setDecision(option?.value || 'Delay Release')}
               />
+              <Label labelFor="courtroom-space">Confluence space</Label>
               <Select
                 inputId="courtroom-space"
-                options={spaces.map((space) => listOption(space.name, space.key))}
+                options={spaces.map((space) => listOption(spaceOptionLabel(space), space.key))}
                 value={spaces.find((space) => space.key === spaceKey)
-                  ? listOption(spaces.find((space) => space.key === spaceKey).name, spaceKey)
+                  ? listOption(spaceOptionLabel(spaces.find((space) => space.key === spaceKey)), spaceKey)
                   : null}
                 onChange={(option) => setSpaceKey(option?.value || '')}
               />
@@ -549,7 +570,7 @@ function CourtroomPanel({
         </SectionMessage>
       ) : null}
       {blast?.findings ? (
-        <Text>Current release risk: {blast.findings.riskLevel}. Evidence is rebuilt when saving.</Text>
+        <Text>{`${releaseRiskSentence(snapshot?.cases?.riskLevel || blast.findings.riskLevel)} Evidence is rebuilt when saving.`}</Text>
       ) : null}
       {siteUrl ? <Text>Verdict pages are created in the selected accessible Confluence space.</Text> : null}
     </Stack>
@@ -605,12 +626,14 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount }
       <Stack space="space.100">
         <Heading size="small">Judge seeder</Heading>
         <Text>Shopping App v2.0: 20 linked Jira issues and three incident/launch pages.</Text>
+        <Label labelFor="seeder-space">Confluence space</Label>
         <Select
           inputId="seeder-space"
           isDisabled={loadingSpaces || !spaces.length}
-          options={spaces.map((space) => listOption(space.name, space.key))}
+          placeholder={loadingSpaces ? 'Loading Confluence spaces...' : 'Choose a Confluence space'}
+          options={spaces.map((space) => listOption(spaceOptionLabel(space), space.key))}
           value={spaces.find((space) => space.key === spaceKey)
-            ? listOption(spaces.find((space) => space.key === spaceKey).name, spaceKey)
+            ? listOption(spaceOptionLabel(spaces.find((space) => space.key === spaceKey)), spaceKey)
             : null}
           onChange={(option) => setSpaceKey(option?.value || '')}
         />
@@ -858,10 +881,8 @@ function Dashboard() {
     ].slice(0, 8)
     : [];
   const storyRisk = {
-    butterfly: blast?.findings.activeBlockers.length
-      ? 'HIGH'
-      : blast?.findings.blockedItems.length ? 'MEDIUM' : 'LOW',
-    ghost: historicalRisk?.highestRisk?.riskLevel || (historyLoading ? 'UNKNOWN' : 'LOW'),
+    butterfly: blastStoryRisk({ loading, error, blast }),
+    ghost: ghostStoryRisk({ loading, historyLoading, error, graph, historicalRisk }),
     courtroom: courtroomRiskBadge({
       blast,
       historicalRisk,
@@ -869,7 +890,7 @@ function Dashboard() {
       historyLoading,
       error,
     }),
-    'judge-tools': graph ? 'READY' : 'UNKNOWN',
+    'judge-tools': toolsStoryRisk({ loading, error, graph }),
   };
   const alertCount = feedState === 'loading'
     ? null
@@ -879,7 +900,7 @@ function Dashboard() {
     butterfly: loading
       ? 'Loading live Jira data...'
       : blast
-        ? `${blast.findings.activeBlockers.length} overdue blockers · ${blast.findings.blockedItems.length} impacted`
+        ? `${countLabel(blast.findings.lateIssues.length, 'late issue')} · ${countLabel(blast.findings.activeBlockers.length, 'overdue blocker')} · ${blast.findings.blockedItems.length} impacted`
         : 'Live Jira data unavailable',
     ghost: historicalStatus(historicalRisk, historyLoading),
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),
@@ -959,9 +980,18 @@ function Dashboard() {
               <Text color="color.text.subtle">{card.name}</Text>
               <Inline space="space.050" alignBlock="center">
                 <Box backgroundColor={riskDotColor(storyRisk[card.id])} xcss={riskDotStyle} />
-                <Lozenge appearance={riskAppearance(storyRisk[card.id])}>
-                  {storyRisk[card.id]}
-                </Lozenge>
+                {storyRisk[card.id] === 'LOADING'
+                  ? (
+                    <Inline space="space.050" alignBlock="center">
+                      <Spinner size="small" label="Loading" />
+                      <Lozenge appearance="default">Loading</Lozenge>
+                    </Inline>
+                  )
+                  : (
+                    <Lozenge appearance={riskAppearance(storyRisk[card.id])}>
+                      {storyRisk[card.id]}
+                    </Lozenge>
+                  )}
               </Inline>
               <Text color="color.text.subtle">{statuses[card.id]}</Text>
             </Stack>

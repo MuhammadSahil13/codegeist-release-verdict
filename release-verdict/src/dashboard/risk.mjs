@@ -1,5 +1,7 @@
 export function courtroomRiskBadge({ blast, historicalRisk, loading, historyLoading, error }) {
-  if (loading || historyLoading || error || !blast?.findings) return 'UNKNOWN';
+  // Still fetching: show a loading state, never a transient UNKNOWN badge.
+  if (!error && (loading || historyLoading || (blast && !historicalRisk))) return 'LOADING';
+  if (error || !blast?.findings) return 'UNKNOWN';
 
   const findings = blast.findings;
   const historicalLevel = historicalRisk?.highestRisk?.riskLevel;

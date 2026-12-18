@@ -156,8 +156,23 @@ export function computeBlastRadius(input, simulation) {
     }];
   });
   const impacted = items.filter((item) => item.hasDelay && item.blockedBy.length);
+  // Every late item, whether or not it still blocks open work. A late item with
+  // nothing downstream is not an "active blocker", but it is still late and the
+  // cascade shows it, so the headline must be able to count it.
+  const lateIssues = items.filter((item) => item.state === 'late').map((item) => ({
+    key: item.key, summary: item.summary,
+    assignee: item.assignee === 'Unassigned' ? null : item.assignee,
+    daysLate: item.daysLate,
+    blocksOpenWork: activeBlockers.some((blocker) => blocker.key === item.key),
+  }));
   const owners = new Map();
+  const unassignedTicketKeys = [];
   for (const item of impacted) {
+    // "Unassigned" is not a person, so it must not inflate the owner count.
+    if (!item.ownerId && item.assignee === 'Unassigned') {
+      unassignedTicketKeys.push(item.key);
+      continue;
+    }
     const id = item.ownerId ?? item.assignee;
     const owner = owners.get(id) ?? { ownerId: item.ownerId, name: item.assignee, ticketKeys: [] };
     owner.ticketKeys.push(item.key);
@@ -174,9 +189,11 @@ export function computeBlastRadius(input, simulation) {
       projectKey, fixVersion: fixVersion ?? '', computedAt,
       riskLevel: activeBlockers.length ? 'high' : impacted.length ? 'medium' : 'low',
       activeBlockers,
+      lateIssues,
       blockedItems: impacted.map(({ key, summary, assignee, plannedDate, impactedDate, blockedBy }) =>
         ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, impactedDate, blockedBy })),
       affectedOwners: Array.from(owners.values()),
+      unassignedTicketKeys,
       impliedReleaseDate: date(knownDate),
       criticalChain: critical?.chain ?? [],
     },

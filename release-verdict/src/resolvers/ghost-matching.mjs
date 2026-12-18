@@ -1,3 +1,5 @@
+import { truncateAtWord } from '../text.mjs';
+
 const RISK_TERMS = [
   'rollback', 'rolled back', 'revert', 'reverted', 'incident', 'postmortem',
   'post-mortem', 'outage', 'double', 'charge', 'charged', 'duplicate',
@@ -29,6 +31,12 @@ export function isGhostOwnedVerdictPage(title) {
   return /^\s*release verdict\s*[-:]|^\s*verdict\s*:/i.test(String(title || ''));
 }
 
+// Confluence ships blueprint pages ("Template - Meeting notes") that contain
+// generic words but no project history. They are never useful Ghost evidence.
+export function isLowRelevanceConfluencePage(title) {
+  return /^\s*template\b/i.test(String(title || ''));
+}
+
 export function analyzeMatch(candidateText, keywords) {
   const lower = (candidateText || '').toLowerCase();
   const matchedKeywords = keywords.filter((keyword) => lower.includes(keyword));
@@ -39,7 +47,7 @@ export function analyzeMatch(candidateText, keywords) {
     .map((sentence) => sentence.trim())
     .filter((sentence) => sentence.length > 12);
 
-  let bestSnippet = sentences[0] || (candidateText || '').slice(0, 180);
+  let bestSnippet = sentences[0] || (candidateText || '');
   let bestSentenceScore = -1;
   for (const sentence of sentences) {
     const lowerSentence = sentence.toLowerCase();
@@ -51,6 +59,7 @@ export function analyzeMatch(candidateText, keywords) {
     }
   }
 
-  if (bestSnippet.length > 220) bestSnippet = `${bestSnippet.slice(0, 217)}...`;
+  // Cut on a word boundary and mark the cut so snippets never end mid-word.
+  bestSnippet = truncateAtWord(bestSnippet, 220);
   return { matchedKeywords, matchedRisks, score, snippet: bestSnippet };
 }

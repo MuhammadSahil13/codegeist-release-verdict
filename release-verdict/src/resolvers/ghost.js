@@ -3,8 +3,10 @@ import {
   analyzeMatch,
   isGhostOwnedVerdictPage,
   isHistoricalIssueExcluded,
+  isLowRelevanceConfluencePage,
 } from './ghost-matching.mjs';
 import { enrichGhostFindings } from '../teamwork-graph.mjs';
+import { completeExcerpt, countLabel } from '../text.mjs';
 
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'your', 'have',
@@ -265,11 +267,16 @@ async function searchConfluencePages(keywords, siteUrl) {
       const content = item.content || {};
       const title = item.title || content.title || 'Untitled Page';
       if (isGhostOwnedVerdictPage(title)) continue;
+      // Blueprint templates ("Template - Meeting notes") are low-relevance noise.
+      if (isLowRelevanceConfluencePage(title)) continue;
       const id = content.id || title;
       if (findingsById.has(id)) continue;
-      const excerpt = stripHtml(item.excerpt || '');
+      // Confluence truncates excerpts itself, sometimes mid-word; repair that.
+      const excerpt = completeExcerpt(stripHtml(item.excerpt || ''));
       const combined = `${title}. ${excerpt}`;
       const analysis = analyzeMatch(combined, keywords);
+      // A page that shares no keyword with this ticket is not evidence for it.
+      if (analysis.matchedKeywords.length === 0) continue;
 
       const severity = analysis.matchedRisks.length >= 1
         ? 'HIGH'
@@ -306,6 +313,38 @@ async function searchConfluencePages(keywords, siteUrl) {
   } catch (err) {
     console.warn('Confluence search skipped:', err?.message);
     return { findings: [], status: 'unavailable' };
+  }
+}
+
+/**
+ * Looks up the assignee and reporter of related Jira work items as the viewer.
+ * Teamwork Graph does not always return the assignee, so this fills the gap
+ * from Jira REST. Failures return an empty map; the caller keeps what it has.
+ */
+async function lookupIssueAssignees(keys) {
+  const valid = [...new Set(keys)].filter((key) => /^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(key));
+  if (!valid.length) return new Map();
+  try {
+    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jql: `key in (${valid.map(quoteJql).join(', ')})`,
+        maxResults: Math.min(valid.length, 50),
+        fields: ['assignee', 'reporter'],
+      }),
+    });
+    if (!res.ok) return new Map();
+    const data = await res.json();
+    return new Map((data.issues || []).map((issue) => [
+      String(issue.key).toUpperCase(),
+      {
+        assignee: issue.fields?.assignee?.displayName || '',
+        reporter: issue.fields?.reporter?.displayName || '',
+      },
+    ]));
+  } catch {
+    return new Map();
   }
 }
 
@@ -362,6 +401,7 @@ export async function scanGhostHistory(issueKey, siteUrl, {
     siteUrl,
     excludedIssueKeys,
     currentIssueKey: issueKey,
+    lookupAssignees: lookupIssueAssignees,
   });
   const allFindings = [...graphEnrichment.confluenceFindings, ...graphEnrichment.jiraFindings].sort(
     (a, b) => b.score - a.score
@@ -384,7 +424,7 @@ export async function scanGhostHistory(issueKey, siteUrl, {
       top.matchedRisks.length > 0
         ? ` (${top.matchedRisks.slice(0, 3).join(', ')})`
         : '';
-    headline = `Found ${allFindings.length} historical match${allFindings.length > 1 ? 'es' : ''}. Top warning from "${top.title}"${riskSummary}: "${top.snippet}" — Has this been addressed?`;
+    headline = `Found ${countLabel(allFindings.length, 'historical match', 'historical matches')} to review. Top warning from "${top.title}"${riskSummary}: "${top.snippet}" — Has this been addressed?`;
   }
 
   return {
@@ -404,6 +444,8 @@ export async function scanGhostHistory(issueKey, siteUrl, {
     riskLevel,
     headline,
     findings: allFindings,
+    // One number used by every surface (panel heading, headline, dashboard).
+    findingsCount: allFindings.length,
     jiraStatus: jiraRes.status,
     confluenceStatus: confluenceRes.status,
     teamworkGraph: graphEnrichment.status,

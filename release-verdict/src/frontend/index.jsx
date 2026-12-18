@@ -14,6 +14,7 @@ import ForgeReconciler, {
   xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import { countLabel } from '../text.mjs';
 
 const cardStyle = xcss({
   backgroundColor: 'elevation.surface.sunken',
@@ -23,6 +24,16 @@ const cardStyle = xcss({
   borderStyle: 'solid',
   borderColor: 'color.border',
 });
+
+const skeletonLine = (width) => xcss({
+  backgroundColor: 'color.background.neutral',
+  borderRadius: 'border.radius.100',
+  height: '14px',
+  width,
+});
+const skeletonLong = skeletonLine('100%');
+const skeletonMedium = skeletonLine('72%');
+const skeletonShort = skeletonLine('45%');
 
 const riskAppearance = (level) => {
   if (level === 'HIGH') return 'removed';
@@ -35,6 +46,13 @@ const sourceAppearance = (source) => {
   if (source === 'VERDICT') return 'new';
   if (source === 'CONFLUENCE') return 'inprogress';
   return 'default';
+};
+
+// Every related Jira link names who owns it; a missing owner is stated, not hidden.
+const relatedWorkLabel = (workItem) => {
+  const owner = `Assignee: ${workItem.assignee || 'Unassigned'}`;
+  const reporter = workItem.reporter ? ` | Reporter: ${workItem.reporter}` : '';
+  return `Related Jira work: ${workItem.key} | ${workItem.summary} | ${owner}${reporter}`;
 };
 
 const sourceLabel = (source) => {
@@ -92,12 +110,23 @@ const App = () => {
     }
   };
 
-  if (loading) {
+  // Never render a blank panel: while scanning (or before the first response)
+  // show a skeleton together with an explanatory message.
+  if (loading || (!data && !error)) {
     return (
-      <Inline space="space.100" alignBlock="center">
-        <Spinner size="small" />
-        <Text>Ghost of Projects Past is scanning Jira history &amp; Confluence...</Text>
-      </Inline>
+      <Stack space="space.100">
+        <Inline space="space.100" alignBlock="center">
+          <Spinner size="small" />
+          <Text>Ghost of Projects Past is scanning Jira history &amp; Confluence...</Text>
+        </Inline>
+        <Box xcss={cardStyle}>
+          <Stack space="space.100">
+            <Box xcss={skeletonShort} />
+            <Box xcss={skeletonMedium} />
+            <Box xcss={skeletonLong} />
+          </Stack>
+        </Box>
+      </Stack>
     );
   }
 
@@ -124,6 +153,8 @@ const App = () => {
     mitigation,
   } = data;
   const isMitigated = Boolean(mitigation?.acknowledged);
+  // The same count is used in the headline, the heading, and the dashboard.
+  const matchCount = data.findingsCount ?? findings.length;
 
   return (
     <Stack space="space.200">
@@ -177,8 +208,8 @@ const App = () => {
       >
         <Text>
           {teamworkGraph?.status === 'ready'
-            ? `${teamworkGraph.sourceCount} related graph source(s) loaded.`
-            : `${teamworkGraph?.sourceCount || 0} related graph source(s) loaded; some lookups were empty or unavailable. Jira and Confluence REST results remain available. ${teamworkGraph?.errors?.join(' ') || ''}`}
+            ? `${countLabel(teamworkGraph.sourceCount, 'related graph source')} loaded.`
+            : `${countLabel(teamworkGraph?.sourceCount || 0, 'related graph source')} loaded${teamworkGraph?.reason ? ` (${teamworkGraph.reason.replace(/\.$/, '')})` : ''}. Jira and Confluence REST results remain available.`}
         </Text>
       </SectionMessage>
       {teamworkGraph?.errors?.map((message) => (
@@ -208,7 +239,7 @@ const App = () => {
       {/* Historical Findings List */}
       {findings.length > 0 ? (
         <Stack space="space.100">
-          <Heading size="xsmall">Evidence Found ({findings.length})</Heading>
+          <Heading size="xsmall">{`Evidence to review (${matchCount})`}</Heading>
           {findings.map((item) => (
             <Box key={`${item.source}-${item.id}`} xcss={cardStyle}>
               <Stack space="space.075">
@@ -231,11 +262,10 @@ const App = () => {
                   workItem.url
                     ? (
                       <Link key={`${item.id}-${workItem.key}`} href={workItem.url} openNewTab>
-                        Related Jira work: {workItem.key} | {workItem.summary}
-                        {workItem.assignee ? ` | Assignee: ${workItem.assignee}` : ''}
+                        {relatedWorkLabel(workItem)}
                       </Link>
                     )
-                    : <Text key={`${item.id}-${workItem.key}`}>Related Jira work: {workItem.key} | {workItem.summary}</Text>
+                    : <Text key={`${item.id}-${workItem.key}`}>{relatedWorkLabel(workItem)}</Text>
                 ))}
                 {item.teamworkGraph?.linkedConfluencePages?.map((page) => (
                   page.url

@@ -1,5 +1,6 @@
 import api from '@forge/api';
-import { isGhostOwnedVerdictPage } from './resolvers/ghost-matching.mjs';
+import { isGhostOwnedVerdictPage, isLowRelevanceConfluencePage } from './resolvers/ghost-matching.mjs';
+import { countLabel } from './text.mjs';
 
 const pageSize = 25;
 const maxPages = 5;
@@ -132,7 +133,19 @@ export async function readGraphConnection({
   return { items, truncated: true };
 }
 
-function makeGraphStatus({ requested, succeeded, empty, failed, truncated, sourceCount, errors = [] }) {
+// Explains, in plain words, why a graph status is not "ready". `subject` names
+// what was looked up, e.g. "team membership".
+function describeGraphGap({ requested, succeeded, empty, failed, truncated, sourceCount }, subject) {
+  if (requested === 0) return `No ${subject} lookups could be made.`;
+  const parts = [];
+  if (failed) parts.push(`${countLabel(failed, 'lookup')} failed`);
+  if (empty) parts.push(`${empty} of ${countLabel(requested, 'lookup')} returned no ${subject}`);
+  if (truncated) parts.push('results were truncated at the page limit');
+  if (!parts.length && sourceCount === 0) parts.push(`no ${subject} was returned`);
+  return parts.length ? `${parts.join('; ')}.` : '';
+}
+
+function makeGraphStatus({ requested, succeeded, empty, failed, truncated, sourceCount, errors = [] }, subject = 'related source') {
   const status = requested === 0 || succeeded === 0
     ? 'unavailable'
     : failed || empty || truncated || sourceCount === 0
@@ -147,6 +160,10 @@ function makeGraphStatus({ requested, succeeded, empty, failed, truncated, sourc
     truncated,
     sourceCount,
     errors,
+    // Concrete reason for a partial/unavailable status, shown next to the counts.
+    reason: status === 'ready'
+      ? ''
+      : describeGraphGap({ requested, succeeded, empty, failed, truncated, sourceCount }, subject),
     message: status === 'ready'
       ? ''
       : 'Teamwork Graph unavailable/partial; Jira and Confluence REST results remain visible, and empty graph results are not treated as a clean bill of health.',
@@ -200,6 +217,7 @@ export async function enrichGhostFindings({
   excludedIssueKeys = [],
   currentIssueKey = '',
   request = graphRequest,
+  lookupAssignees = null,
 }) {
   const metrics = {
     requested: 0, succeeded: 0, empty: 0, failed: 0, truncated: 0, sourceCount: 0, errors: [],
@@ -239,6 +257,21 @@ export async function enrichGhostFindings({
           : ''),
         assignee: item.assignee?.name || '',
       }));
+    // The graph often omits the assignee; fill it from Jira REST (as the viewer)
+    // so every related link shows who owns it. No match stays visibly "Unassigned".
+    const missingPeople = relatedJiraWorkItems.filter((item) => !item.assignee);
+    if (missingPeople.length && typeof lookupAssignees === 'function') {
+      try {
+        const people = await lookupAssignees(missingPeople.map((item) => item.key));
+        for (const item of missingPeople) {
+          const found = people.get(String(item.key).toUpperCase());
+          if (found?.assignee) item.assignee = found.assignee;
+          if (found?.reporter) item.reporter = found.reporter;
+        }
+      } catch {
+        // Keep the graph-only data; the UI labels missing people explicitly.
+      }
+    }
     metrics.sourceCount += relatedJiraWorkItems.length;
     finding.teamworkGraph = { relatedJiraWorkItems };
   }
@@ -248,7 +281,9 @@ export async function enrichGhostFindings({
     const linked = await lookup('linkedPages', { pageAri: ari }, metrics, request);
     const contributors = await lookup('pageContributors', { pageAri: ari }, metrics, request);
     const linkedConfluencePages = linked
-      .filter((page) => page.title && !isGhostOwnedVerdictPage(page.title))
+      .filter((page) => page.title
+        && !isGhostOwnedVerdictPage(page.title)
+        && !isLowRelevanceConfluencePage(page.title))
       .map((page) => ({
         title: page.title,
         url: pageUrl(page, siteUrl),
@@ -285,6 +320,6 @@ export async function enrichAffectedOwnersWithTeams(owners, { request = graphReq
 
   return {
     owners: ownerList,
-    status: makeGraphStatus(metrics),
+    status: makeGraphStatus(metrics, 'team membership'),
   };
 }

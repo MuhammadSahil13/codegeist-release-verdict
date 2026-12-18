@@ -42,9 +42,9 @@ test('release brief combines live blockers and historical risk evidence', () => 
   assert.equal(cases.fixVersion, 'All project issues');
   assert.equal(cases.releaseCount, 2);
   assert.equal(cases.riskLevel, 'HIGH');
-  assert.match(cases.dontShipCase.join(' '), /KAN-1 is 2 day\(s\) late/);
+  assert.match(cases.dontShipCase.join(' '), /KAN-1 is 2 days late/);
   assert.match(cases.dontShipCase.join(' '), /March double-charge rollback/);
-  assert.match(cases.shipCase.join(' '), /Automated test and QA results are not available/);
+  assert.match(cases.caveats.join(' '), /Automated test and QA results are not available/);
 });
 
 test('Confluence finding contract preserves Jira and page sources', () => {

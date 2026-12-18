@@ -85,7 +85,9 @@ test('T7: an undated, unassigned dependent is amber and not given a fake due dat
   assert.equal(node(r, 'APP-2').state, 'impacted');
   assert.equal(node(r, 'APP-2').impactedDate, null);
   assert.ok(r.uncertainReleaseDate);
-  assert.ok(r.findings.affectedOwners.some((owner) => owner.name === 'Unassigned'));
+  // Unassigned is not a person: it is reported separately, never as an owner.
+  assert.ok(!r.findings.affectedOwners.some((owner) => owner.name === 'Unassigned'));
+  assert.deepEqual(r.findings.unassignedTicketKeys, ['APP-2']);
   assert.equal(r.findings.blockedItems.find(({ key }) => key === 'APP-2').assignee, null);
 });
 

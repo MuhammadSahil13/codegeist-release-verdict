@@ -5,6 +5,7 @@ import {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
+import { countLabel } from '../text.mjs';
 const cardBase = { padding: 'space.150', borderWidth: 'border.width', borderRadius: 'radius.small' };
 const card = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border' });
 const lateCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.danger' });
@@ -116,9 +117,14 @@ export function BlastRadiusPanel({
                   <Text>{shown.cycles.map((path) => path.join(' -> ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
                 </SectionMessage> : null}
                 <Inline space="space.150" shouldWrap>
-                  <Lozenge appearance="removed">{shown.findings.activeBlockers.length} late blockers</Lozenge>
-                  <Lozenge appearance="moved">{shown.findings.blockedItems.length} impacted issues</Lozenge>
-                  <Lozenge>{shown.findings.affectedOwners.length} affected owners</Lozenge>
+                  {/* Late issues = every card the cascade marks late; blockers = the subset that still blocks open work. */}
+                  <Lozenge appearance="removed">{countLabel(shown.findings.lateIssues.length, 'late issue')}</Lozenge>
+                  <Lozenge appearance="removed">{countLabel(shown.findings.activeBlockers.length, 'late blocker')}</Lozenge>
+                  <Lozenge appearance="moved">{countLabel(shown.findings.blockedItems.length, 'impacted issue')}</Lozenge>
+                  <Lozenge>{countLabel(shown.findings.affectedOwners.length, 'affected owner')}</Lozenge>
+                  {shown.findings.unassignedTicketKeys.length
+                    ? <Lozenge>{`${countLabel(shown.findings.unassignedTicketKeys.length, 'unassigned issue')}: ${shown.findings.unassignedTicketKeys.join(', ')}`}</Lozenge>
+                    : null}
                   <Text>Earliest safe release date: {shown.findings.impliedReleaseDate ?? 'No date'}
                     {shown.uncertainReleaseDate || data.partial || data.limited || shown.cycles.length ? ' (incomplete evidence)' : ''}</Text>
                 </Inline>
@@ -140,7 +146,7 @@ export function BlastRadiusPanel({
                     </Inline>
                   </Stack>
                 ) : null}
-                {data.teamworkGraph ? (
+                {data.teamworkGraph && shown.findings.affectedOwners.length ? (
                   <SectionMessage
                     appearance={data.teamworkGraph.status === 'ready' ? 'information' : 'warning'}
                     title={data.teamworkGraph.status === 'ready'
@@ -151,8 +157,8 @@ export function BlastRadiusPanel({
                   >
                     <Text>
                       {data.teamworkGraph.status === 'ready'
-                        ? `${data.teamworkGraph.sourceCount} team relationship(s) loaded.`
-                        : `${data.teamworkGraph.sourceCount} team relationship(s) loaded; Jira REST owners remain visible and empty graph results are not treated as a clean bill of health.`}
+                        ? `${countLabel(data.teamworkGraph.sourceCount, 'team relationship')} loaded.`
+                        : `${countLabel(data.teamworkGraph.sourceCount, 'team relationship')} loaded${data.teamworkGraph.reason ? ` (${data.teamworkGraph.reason.replace(/\.$/, '')})` : ''}. The Jira REST dependency cascade and owners above are unaffected; empty graph results are not treated as a clean bill of health.`}
                     </Text>
                     {data.teamworkGraph.errors?.map((message) => (
                       <Text key={message}>{message}</Text>

@@ -22,3 +22,49 @@ export function releaseFeedState({
   if (historicalStatus === 'partial' || graphPartial) return 'partial';
   return hasItems ? 'ready' : 'empty';
 }
+
+/**
+ * Risk badge for the Blast and Ghost story cards. 'LOADING' means "still
+ * fetching" and must render as a loading state; 'UNKNOWN' is reserved for a
+ * finished scan whose evidence is incomplete or unavailable.
+ */
+export function blastStoryRisk({ loading, error, blast }) {
+  if (loading && !error) return 'LOADING';
+  if (error || !blast?.findings) return 'UNKNOWN';
+  if (blast.findings.activeBlockers.length || blast.findings.lateIssues?.length) return 'HIGH';
+  return blast.findings.blockedItems.length ? 'MEDIUM' : 'LOW';
+}
+
+export function ghostStoryRisk({ loading, historyLoading, error, graph, historicalRisk }) {
+  if (error) return 'UNKNOWN';
+  if (loading || historyLoading || (graph && !historicalRisk)) return 'LOADING';
+  if (!historicalRisk || historicalRisk.status === 'unavailable') return 'UNKNOWN';
+  const level = historicalRisk.highestRisk?.riskLevel;
+  if (level) return level;
+  return historicalRisk.status === 'ready' || historicalRisk.status === 'empty' ? 'LOW' : 'UNKNOWN';
+}
+
+export function toolsStoryRisk({ loading, error, graph }) {
+  if (graph) return 'READY';
+  return loading && !error ? 'LOADING' : 'UNKNOWN';
+}
+
+/**
+ * Friendly Confluence space label. The space key (for example "khushalsai" or a
+ * personal "~7120..." key) is never shown alone: the name leads, the key and
+ * type follow so the choice is unambiguous.
+ */
+export function spaceOptionLabel(space) {
+  const key = String(space?.key || '').trim();
+  const name = String(space?.name || '').trim() || key;
+  const personal = space?.type === 'personal' || key.startsWith('~');
+  if (name.toLowerCase() === key.toLowerCase()) {
+    return `${name} (${personal ? 'personal space' : 'Confluence space'})`;
+  }
+  return `${name} (${personal ? `personal space, ${key}` : key})`;
+}
+
+/** "Current release risk: HIGH." — always a space after the colon, always upper case. */
+export function releaseRiskSentence(level) {
+  return `Current release risk: ${String(level || 'UNKNOWN').toUpperCase()}.`;
+}

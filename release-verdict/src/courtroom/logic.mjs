@@ -1,3 +1,5 @@
+import { countLabel } from '../text.mjs';
+
 export function buildCourtroomCases(snapshot) {
   const releaseItems = snapshot.graph.nodes.filter((issue) => issue.inRelease);
   const doneCount = releaseItems.filter((issue) => issue.done).length;
@@ -13,33 +15,56 @@ export function buildCourtroomCases(snapshot) {
     ? 'HIGH'
     : blockedItems.length || mediumRiskCount ? 'MEDIUM' : 'LOW';
 
-  const shipCase = [
-    `${doneCount} of ${releaseItems.length} release issues are Done.`,
-    blockers.length
-      ? `${blockers.length} overdue dependency blocker(s) currently affect downstream work.`
-      : 'No overdue dependency blockers were detected in the current Jira snapshot.',
-    highRiskCount
-      ? `${highRiskCount} high-risk historical match(es) need review.`
-      : 'No high-risk historical matches were returned by the connected sources.',
-    'Automated test and QA results are not available to this app; verify them separately.',
-  ];
+  const historyComplete = snapshot.history.confluenceStatus === 'ok';
+  const graphComplete = !snapshot.graph.partial && !snapshot.graph.limited;
+  const coverage = snapshot.history.coverage;
+  const notDoneCount = releaseItems.length - doneCount;
 
+  // Ship case = positive evidence only. Anything negative belongs in the
+  // Don't Ship case, and an absence of evidence is only positive when the
+  // sources that would have reported it were fully available.
+  const shipCase = [];
+  if (doneCount > 0) {
+    shipCase.push(`${doneCount} of ${countLabel(releaseItems.length, 'release issue')} ${doneCount === 1 ? 'is' : 'are'} Done.`);
+  }
+  if (!blockers.length && graphComplete) {
+    shipCase.push('No overdue dependency blockers were detected in the current Jira snapshot.');
+  }
+  if (historyComplete && !highRiskCount) {
+    shipCase.push('No high-risk historical matches were returned by the connected sources.');
+  }
+
+  // Don't Ship case = negative evidence only.
   const dontShipCase = [];
+  if (notDoneCount > 0) {
+    dontShipCase.push(`${notDoneCount} of ${countLabel(releaseItems.length, 'release issue')} ${notDoneCount === 1 ? 'is' : 'are'} not Done yet.`);
+  }
   blockers.slice(0, 5).forEach((item) => {
-    dontShipCase.push(`${item.key} is ${item.daysLate} day(s) late and blocks ${item.blocks.join(', ')}.`);
+    dontShipCase.push(`${item.key} is ${countLabel(item.daysLate, 'day')} late and blocks ${item.blocks.join(', ')}.`);
   });
+  if (blockers.length > 5) {
+    dontShipCase.push(`${countLabel(blockers.length - 5, 'more overdue blocker')} not listed.`);
+  }
   if (blockedItems.length) {
-    dontShipCase.push(`${blockedItems.length} issue(s) have dependency impact or unresolved blocker dates.`);
+    dontShipCase.push(`${countLabel(blockedItems.length, 'issue')} ${blockedItems.length === 1 ? 'has' : 'have'} dependency impact or unresolved blocker dates.`);
   }
   historical.filter((finding) => finding.severity === 'HIGH').slice(0, 5).forEach((finding) => {
     dontShipCase.push(`Historical risk: ${finding.title} (${finding.source}).`);
   });
-  if (snapshot.history.confluenceStatus !== 'ok') {
-    dontShipCase.push(`Confluence history is incomplete: ${snapshot.history.confluenceStatus}.`);
+  if (!graphComplete) {
+    dontShipCase.push('The Jira dependency graph is incomplete, so missing blockers cannot be ruled out.');
   }
-  if (!dontShipCase.length) {
-    dontShipCase.push('No active blocker or high-risk historical match was found; verify test and QA evidence before release.');
+  if (!historyComplete) {
+    dontShipCase.push(coverage && coverage.requested > coverage.scanned
+      ? `Historical scan is incomplete: ${coverage.scanned} of ${countLabel(coverage.requested, 'release issue')} scanned.`
+      : `Historical scan is incomplete: ${snapshot.history.confluenceStatus}.`);
   }
+
+  // Neutral limitations that are neither a reason to ship nor to hold.
+  const caveats = [
+    'Automated test and QA results are not available to this app; verify them separately.',
+    'Historical matches are evidence to review, not proof that the current work is affected.',
+  ];
 
   return {
     projectKey: snapshot.graph.projectKey,
@@ -53,6 +78,7 @@ export function buildCourtroomCases(snapshot) {
     mediumRiskCount,
     shipCase,
     dontShipCase,
+    caveats,
   };
 }
 
@@ -93,5 +119,9 @@ export function historicalFindingsForCourtroom(contract) {
     jiraFindings: findings.filter((finding) => finding.source === 'JIRA'),
     confluenceFindings: findings.filter((finding) => finding.source !== 'JIRA'),
     confluenceStatus: contract?.status === 'ready' ? 'ok' : contract?.status || 'unknown',
+    coverage: {
+      scanned: Number(contract?.scannedCount) || 0,
+      requested: Number(contract?.requestedCount) || 0,
+    },
   };
 }

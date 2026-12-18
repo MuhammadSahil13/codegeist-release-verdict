@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
 import { escapeXml, validSpaceKey } from './logic.mjs';
+import { countLabel } from '../text.mjs';
 
 export async function listCourtroomSpaces() {
   const response = await api.asUser().requestConfluence(
@@ -13,12 +14,18 @@ export async function listCourtroomSpaces() {
   const data = await response.json();
   return (data.results || [])
     .filter((space) => space.id && space.key && space.name)
-    .map(({ id, key, name }) => ({ id, key, name }));
+    .map(({ id, key, name, type }) => ({ id, key, name, type: type || '' }));
 }
 
 function issueLink(siteUrl, issue) {
   const url = `${siteUrl}/browse/${encodeURIComponent(issue.key)}`;
   return `<li><a href="${escapeXml(url)}">${escapeXml(issue.key)}: ${escapeXml(issue.summary)}</a></li>`;
+}
+
+function caseList(items, emptyText) {
+  return items.length
+    ? `<ul>${items.map((item) => `<li>${escapeXml(item)}</li>`).join('')}</ul>`
+    : `<p>${escapeXml(emptyText)}</p>`;
 }
 
 function evidenceList(findings) {
@@ -73,11 +80,13 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
     `<p><strong>Target date or conditions:</strong> ${escapeXml(targetDate.trim() || 'Not specified')}</p>`,
     `<p><strong>Rationale:</strong> ${escapeXml(rationale.trim())}</p>`,
     `<p><strong>Saved at:</strong> ${escapeXml(savedAt)}</p>`,
-    `<p><strong>Snapshot:</strong> ${cases.doneCount} of ${cases.releaseCount} issues Done; ${cases.blockers.length} overdue dependency blockers; ${cases.highRiskCount} high-risk historical matches.</p>`,
+    `<p><strong>Snapshot:</strong> ${cases.doneCount} of ${countLabel(cases.releaseCount, 'issue')} Done; ${countLabel(cases.blockers.length, 'overdue dependency blocker')}; ${countLabel(cases.highRiskCount, 'high-risk historical match', 'high-risk historical matches')}.</p>`,
     '<h2>Ship case</h2>',
-    `<ul>${cases.shipCase.map((item) => `<li>${escapeXml(item)}</li>`).join('')}</ul>`,
+    caseList(cases.shipCase, 'No positive evidence was available.'),
     '<h2>Do not ship case</h2>',
-    `<ul>${cases.dontShipCase.map((item) => `<li>${escapeXml(item)}</li>`).join('')}</ul>`,
+    caseList(cases.dontShipCase, 'No blocking evidence was found in the connected sources.'),
+    '<h2>Caveats</h2>',
+    caseList(cases.caveats || [], 'None.'),
     '<h2>Release issues</h2>',
     `<ul>${issues.map((issue) => issueLink(siteUrl, issue)).join('')}</ul>`,
     '<h2>Historical evidence</h2>',
