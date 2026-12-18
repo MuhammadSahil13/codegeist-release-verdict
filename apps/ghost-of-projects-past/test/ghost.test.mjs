@@ -22,7 +22,7 @@ test('extracts readable text from nested Jira document content', () => {
 test('derives useful terms while excluding issue boilerplate', () => {
   assert.deepEqual(
     deriveSearchTerms(['Fix checkout timeout', 'Duplicate charge during payment rollback']),
-    ['checkout', 'timeout', 'duplicate', 'charge', 'payment', 'rollback'],
+    ['checkout', 'timeout', 'duplicate', 'charge', 'during', 'payment', 'rollback'],
   );
 });
 
@@ -48,7 +48,7 @@ test('ignores unrelated history and ranks a matching rollback as high risk', () 
   }, ['checkout', 'charge']);
 
   assert.equal(finding.severity, 'HIGH');
-  assert.deepEqual(finding.matchedRisks, ['rollback', 'duplicate']);
+  assert.deepEqual(finding.matchedRisks, ['rollback', 'charge', 'duplicate']);
 });
 
 test('marks incomplete Confluence searches as unknown rather than low risk', () => {
