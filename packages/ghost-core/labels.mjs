@@ -3,22 +3,30 @@
 // judge who has both installed sees the same labels, counts, and mitigation UI.
 
 export const GHOST_LABELS = {
-  title: 'Ghost of Projects Past',
-  loading: 'Ghost of Projects Past is checking Jira history and Confluence...',
-  scanFailedTitle: 'Ghost scan failed',
+  title: 'Past Risk Check',
+  explainer: 'Checks similar past Jira stories and relevant Confluence incident docs so you do not repeat old mistakes.',
+  loading: 'Past Risk Check is scanning similar Jira stories and Confluence docs...',
+  scanFailedTitle: 'Past Risk Check failed',
   retry: 'Retry scan',
   rescan: 'Re-scan',
-  evidenceHeading: (count) => `Evidence to review (${count})`,
+  evidenceHeading: (count) => `Related past issues & docs (${count})`,
   evidenceDisclaimer:
-    'Historical matches are evidence to review, not proof that the current work is affected.',
+    'Review these past records to verify your ticket does not repeat an earlier issue.',
   mitigationHeading: 'Mitigation check',
-  mitigationPlaceholder: 'Describe the mitigation and link to its verification evidence',
+  mitigationPlaceholder: 'Note how you addressed this (e.g. added regression test)',
   mitigationSave: 'Mark risk addressed',
   mitigationUpdate: 'Update mitigation note',
   mitigationReopen: 'Re-open warning',
   mitigationNoteLine: (note) => `Mitigation note: ${note}`,
-  mitigatedBadge: 'MITIGATED',
+  mitigatedBadge: 'ADDRESSED',
 };
+
+export function sourceActionQuestion(source) {
+  if (source === 'CONFLUENCE' || source === 'VERDICT') {
+    return 'Have you read this relevant Confluence doc explaining a past issue related to this ticket?';
+  }
+  return 'Have you addressed the issue that occurred on this similar past Jira story?';
+}
 
 export const SOURCE_LABELS = {
   VERDICT: 'Prior Verdict',

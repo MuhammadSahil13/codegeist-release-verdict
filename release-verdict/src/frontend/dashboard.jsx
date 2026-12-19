@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForgeReconciler, {
   Box,
   Button,
+  Checkbox,
   Heading,
   Icon,
   Inline,
@@ -133,14 +134,14 @@ const alertCountSkeletonStyle = xcss({
 const moduleCards = [
   {
     id: 'butterfly',
-    title: 'Butterfly Effect',
-    name: 'Blast Radius',
+    title: 'Blast Radius',
+    name: 'Delay Impact',
     glyph: 'project',
   },
   {
     id: 'ghost',
-    title: 'Ghost of Projects Past',
-    name: 'Historical Risk',
+    title: 'Past Risk Check',
+    name: 'Prior Incidents',
     glyph: 'warning',
   },
   {
@@ -151,7 +152,7 @@ const moduleCards = [
   },
   {
     id: 'judge-tools',
-    title: 'MCP + Seeder',
+    title: 'Demo Seeder',
     name: 'Judge Tools',
     glyph: 'tools',
   },
@@ -232,22 +233,49 @@ function verdictStatus(verdict, loading, doneCount, releaseCount) {
   return `${doneCount}/${releaseCount} Done | verdict pending`;
 }
 
+const isDuplicateTitleSnippet = (title, snippet) => {
+  const clean = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const t = clean(title);
+  const sn = clean(snippet);
+  return !sn || sn === t || t.endsWith(sn);
+};
+
 function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
+  const [localStatus, setLocalStatus] = useState({});
+  const [savingKey, setSavingKey] = useState('');
+  const [mitigationError, setMitigationError] = useState('');
+
+  const handleMitigateFromDashboard = async (issueKey, acknowledged, ignored) => {
+    setSavingKey(issueKey);
+    setMitigationError('');
+    try {
+      const res = await invoke('saveMitigation', {
+        issueKey,
+        acknowledged,
+        ignored,
+        note: acknowledged ? 'Marked addressed from Release Verdict dashboard' : 'Ignored from Release Verdict dashboard',
+      });
+      if (res?.error) throw new Error(res.error);
+      setLocalStatus((prev) => ({
+        ...prev,
+        [issueKey]: acknowledged ? 'ADDRESSED' : ignored ? 'IGNORED' : '',
+      }));
+    } catch (err) {
+      setMitigationError(err?.message || `Could not update ${issueKey}.`);
+    } finally {
+      setSavingKey('');
+    }
+  };
+
   if (loading) return <EvidenceNotice evidence={evidence} />;
 
   if (!contract || contract.status === 'unavailable') {
-    const message = contract?.errors?.[0]?.message || 'The HistoricalRisk provider is not ready.';
+    const message = contract?.errors?.[0]?.message || 'Past Risk Check is not ready.';
     return (
       <Stack space="space.100">
-        <SectionMessage appearance="information" title="HistoricalRisk is unavailable">
-          <Text>
-            {message} The issue-level Ghost panel remains available on Jira tickets.
-            Historical matches are evidence to review, not proof that the current work is affected.
-          </Text>
+        <SectionMessage appearance="information" title="Past Risk Check is unavailable">
+          <Text>{message}</Text>
         </SectionMessage>
-        <Text color="color.text.subtle">
-          Teamwork Graph related work is unavailable; historical results are not inferred from empty graph results.
-        </Text>
       </Stack>
     );
   }
@@ -255,97 +283,99 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
   if (contract.status === 'empty') {
     return <Text>No Jira issues are in the selected release.</Text>;
   }
-  const highestRiskLevel = contract.status === 'partial' && contract.highestRisk?.riskLevel === 'LOW'
-    ? 'UNKNOWN'
-    : contract.highestRisk?.riskLevel;
+
+  const flaggedScans = (contract.scans || []).filter((scan) => scan.findingsCount > 0 || scan.riskLevel === 'HIGH' || scan.riskLevel === 'MEDIUM');
+  const cleanCount = (contract.scans || []).length - flaggedScans.length;
 
   return (
     <Stack space="space.150">
-      <EvidenceNotice evidence={evidence} title="Historical scan is partial" />
-      {/* Graph enrichment is extra context, not evidence: a quiet line, never a partial-evidence warning. */}
       <Text color="color.text.subtle">
-        {contract.teamworkGraphStatus === 'ready'
-          ? contract.teamworkGraphSourceCount
-            ? `Teamwork Graph: ${countLabel(contract.teamworkGraphSourceCount, 'related source')} loaded.`
-            : 'Teamwork Graph: no related sources were needed for the current matches.'
-          : `Teamwork Graph related work unavailable (${contract.teamworkGraphErrors?.join('; ') || 'no related sources were returned'}). Jira and Confluence history is unaffected.`}
-        {' '}Historical matches are evidence to review, not proof that the current work is affected.
+        Checks similar past Jira stories and relevant Confluence incident docs so you do not repeat old mistakes.
       </Text>
-      {contract.highestRisk ? (
-        <Box xcss={panelStyle}>
-          <Stack space="space.100">
-            <Inline space="space.100" alignBlock="center">
-              <Tooltip content={highestRiskLevel === 'UNKNOWN' ? historicalRiskReason(contract) : contract.highestRisk.riskLevel}>
-                <Lozenge appearance={riskAppearance(highestRiskLevel)}>
-                  {highestRiskLevel} HISTORICAL RISK
-                </Lozenge>
-              </Tooltip>
-              <Link
-                href={`${siteUrl}/browse/${encodeURIComponent(contract.highestRisk.issueKey)}`}
-                openNewTab
-              >
-                {contract.highestRisk.issueKey}: {contract.highestRisk.summary}
-              </Link>
-            </Inline>
-            <Text>{contract.highestRisk.headline}</Text>
-          </Stack>
-        </Box>
+      <EvidenceNotice evidence={evidence} title="Past Risk Check scan is partial" />
+      {mitigationError ? (
+        <SectionMessage appearance="error" title="Could not save mitigation">
+          <Text>{mitigationError}</Text>
+        </SectionMessage>
       ) : null}
-      {contract.scans.map((scan) => (
-        <Box key={scan.issueKey} xcss={panelStyle}>
-          <Stack space="space.100">
-            <Inline space="space.100" alignBlock="center" shouldWrap>
-              <Link href={`${siteUrl}/browse/${encodeURIComponent(scan.issueKey)}`} openNewTab>
-                {scan.issueKey}: {scan.summary}
-              </Link>
-              {scan.riskLevel === 'UNKNOWN' ? (
-                <Tooltip content={historicalRiskReason({
-                  status: 'partial',
-                  requestedCount: 1,
-                  scannedCount: 1,
-                  scans: [scan],
-                })}>
-                  <Lozenge appearance={riskAppearance(scan.riskLevel)}>{scan.riskLevel}</Lozenge>
-                </Tooltip>
-              ) : <Lozenge appearance={riskAppearance(scan.riskLevel)}>{scan.riskLevel}</Lozenge>}
-              <Text>{countLabel(scan.findingsCount, 'historical match', 'historical matches')}</Text>
-            </Inline>
-            {scan.findings.map((finding) => (
-              <Inline key={`${scan.issueKey}-${finding.id}`} space="space.100" shouldWrap>
-                {finding.url
-                  ? <Link href={finding.url} openNewTab>{finding.title}</Link>
-                  : <Text>{finding.title}</Text>}
-                <Tooltip content={finding.fullSnippet || finding.snippet}>
-                  <Text>{finding.snippet}</Text>
-                </Tooltip>
-                {finding.teamworkGraph?.relatedJiraWorkItems?.map((item) => (
-                  item.url
-                    ? (
-                      <Link key={`${scan.issueKey}-${item.key}`} href={item.url} openNewTab>
-                        {`Related Jira work: ${item.key} | ${item.summary} | Assignee: ${item.assignee || 'Unassigned'}`}
-                      </Link>
-                    )
-                    : <Text key={`${scan.issueKey}-${item.key}`}>{`Related Jira work: ${item.key} | ${item.summary} | Assignee: ${item.assignee || 'Unassigned'}`}</Text>
-                ))}
-                {finding.teamworkGraph?.linkedConfluencePages?.map((page) => (
-                  page.url
-                    ? <Link key={`${scan.issueKey}-${page.title}`} href={page.url} openNewTab>Linked Confluence page: {page.title}</Link>
-                    : <Text key={`${scan.issueKey}-${page.title}`}>Linked Confluence page: {page.title}</Text>
-                ))}
-                {finding.teamworkGraph?.contributors?.length ? (
-                  <Text>Contributors: {finding.teamworkGraph.contributors.join(', ')}</Text>
-                ) : null}
+      {flaggedScans.length ? flaggedScans.map((scan) => {
+        const override = localStatus[scan.issueKey];
+        const isAddressed = override === 'ADDRESSED' || (!override && Boolean(scan.mitigation?.acknowledged));
+        const isIgnored = override === 'IGNORED' || (!override && Boolean(scan.mitigation?.ignored));
+        return (
+          <Box key={scan.issueKey} xcss={panelStyle}>
+            <Stack space="space.100">
+              <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
+                <Inline space="space.100" alignBlock="center" shouldWrap>
+                  <Link href={`${siteUrl}/browse/${encodeURIComponent(scan.issueKey)}`} openNewTab>
+                    {scan.issueKey}: {scan.summary}
+                  </Link>
+                  <Lozenge appearance={isAddressed ? 'success' : isIgnored ? 'default' : riskAppearance(scan.riskLevel)}>
+                    {isAddressed ? 'ADDRESSED' : isIgnored ? 'IGNORED' : scan.riskLevel}
+                  </Lozenge>
+                </Inline>
+                <Inline space="space.075">
+                  <Button
+                    appearance={isAddressed ? 'subtle' : 'primary'}
+                    spacing="compact"
+                    isDisabled={savingKey === scan.issueKey}
+                    onClick={() => handleMitigateFromDashboard(scan.issueKey, !isAddressed, false)}
+                  >
+                    {isAddressed ? 'Re-open' : 'Mark Addressed'}
+                  </Button>
+                  {!isAddressed && !isIgnored ? (
+                    <Button
+                      appearance="subtle"
+                      spacing="compact"
+                      isDisabled={savingKey === scan.issueKey}
+                      onClick={() => handleMitigateFromDashboard(scan.issueKey, false, true)}
+                    >
+                      Ignore
+                    </Button>
+                  ) : null}
+                </Inline>
               </Inline>
-            ))}
-            {scan.confluenceStatus !== 'ok' ? (
-              <Text>Confluence results incomplete: {scan.confluenceStatus}</Text>
-            ) : null}
-            {scan.jiraStatus !== 'ok' ? (
-              <Text>Jira history results incomplete: {scan.jiraStatus}</Text>
-            ) : null}
-          </Stack>
-        </Box>
-      ))}
+              {scan.findings.map((finding) => (
+                <Stack key={`${scan.issueKey}-${finding.id}`} space="space.050">
+                  <Inline space="space.100" alignBlock="center" shouldWrap>
+                    {finding.url
+                      ? <Link href={finding.url} openNewTab>{finding.title}</Link>
+                      : <Text>{finding.title}</Text>}
+                    <Lozenge appearance={finding.source === 'CONFLUENCE' ? 'inprogress' : 'default'}>
+                      {finding.source === 'CONFLUENCE' ? 'Confluence' : finding.source === 'VERDICT' ? 'Prior Verdict' : 'Past Jira Story'}
+                    </Lozenge>
+                  </Inline>
+                  <Text color="color.text.subtle">
+                    {finding.source === 'CONFLUENCE' || finding.source === 'VERDICT'
+                      ? 'Have you read this relevant Confluence doc explaining a past issue related to this ticket?'
+                      : 'Have you addressed the issue that occurred on this similar past Jira story?'}
+                  </Text>
+                  {!isDuplicateTitleSnippet(finding.title, finding.snippet) ? (
+                    <Tooltip content={finding.fullSnippet || finding.snippet}>
+                      <Text>{finding.snippet}</Text>
+                    </Tooltip>
+                  ) : null}
+                  {finding.contactName ? (
+                    <Text>Contact to ask: {finding.contactName}{finding.contactRole ? ` (${finding.contactRole})` : ''}</Text>
+                  ) : null}
+                  {finding.teamworkGraph?.contributors?.length ? (
+                    <Text>Contact / Contributors: {finding.teamworkGraph.contributors.join(', ')}</Text>
+                  ) : null}
+                </Stack>
+              ))}
+            </Stack>
+          </Box>
+        );
+      }) : (
+        <SectionMessage appearance="confirmation" title="No past incident risks flagged">
+          <Text>All {contract.scannedCount} scanned stories are clear of matching past incidents.</Text>
+        </SectionMessage>
+      )}
+      {cleanCount > 0 ? (
+        <Text color="color.text.subtle">
+          {countLabel(cleanCount, 'other release story', 'other release stories')} scanned with no past risk matches.
+        </Text>
+      ) : null}
     </Stack>
   );
 }
@@ -362,12 +392,17 @@ function CourtroomPanel({
   verdict,
   siteUrl,
   evidence,
+  onRefresh,
 }) {
   const [spaces, setSpaces] = useState([]);
   const [spaceKey, setSpaceKey] = useState('');
   const [decision, setDecision] = useState('Delay Release');
   const [targetDate, setTargetDate] = useState('');
   const [rationale, setRationale] = useState('');
+  const [syncConfluence, setSyncConfluence] = useState(true);
+  const [localDecisionNotice, setLocalDecisionNotice] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionNotice, setActionNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -404,11 +439,23 @@ function CourtroomPanel({
       cases: buildCourtroomCases({ graph, blast, history }),
     }
     : null;
+  const actionPlan = snapshot?.cases?.actionPlan || null;
+
+  useEffect(() => {
+    if (!actionPlan) return;
+    setDecision((current) => current || actionPlan.recommendedVerdict);
+    setRationale((current) => current || actionPlan.recommendedRationale);
+  }, [actionPlan?.recommendedVerdict, actionPlan?.recommendedRationale]);
 
   const submitVerdict = async () => {
-    setSaving(true);
     setError('');
     setSavedPage(null);
+    setLocalDecisionNotice('');
+    if (!syncConfluence) {
+      setLocalDecisionNotice(`Decision recorded: ${decision}${targetDate ? ` (${targetDate})` : ''} — ${rationale.trim()}`);
+      return;
+    }
+    setSaving(true);
     try {
       const result = await invoke('saveCourtroomVerdict', {
         projectKey,
@@ -429,7 +476,45 @@ function CourtroomPanel({
     }
   };
 
-  const shipCase = snapshot?.cases?.shipCase || [];
+  const handleCutAndShip = async () => {
+    if (!versionId || !actionPlan?.deferKeys?.length) return;
+    setActionBusy(true);
+    setError('');
+    setActionNotice('');
+    try {
+      const res = await invoke('deferIssuesFromRelease', {
+        versionId,
+        issueKeys: actionPlan.deferKeys,
+      });
+      if (res?.error) throw new Error(res.error);
+      setActionNotice(`Removed ${res.updated.join(', ')} from this release. Refreshing live data...`);
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      setError(err?.message || 'Could not defer blocked tickets.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleCompressSchedule = async () => {
+    if (!actionPlan?.compressionPlan?.proposedUpdates?.length) return;
+    setActionBusy(true);
+    setError('');
+    setActionNotice('');
+    try {
+      const res = await invoke('applyScheduleCompression', {
+        updates: actionPlan.compressionPlan.proposedUpdates,
+      });
+      if (res?.error) throw new Error(res.error);
+      setActionNotice(`Updated due dates for ${res.updated.map((u) => `${u.key} (${u.dueDate})`).join(', ')}. Refreshing...`);
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      setError(err?.message || 'Could not apply schedule compression.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const dontShipCase = snapshot?.cases?.dontShipCase || [];
   const historicalFindings = [
     ...(snapshot?.history?.jiraFindings || []),
@@ -438,11 +523,6 @@ function CourtroomPanel({
 
   return (
     <Stack space="space.150">
-      {verdict.status === 'saved' && verdict.url ? (
-        <SectionMessage appearance="information" title="Latest saved release verdict">
-          <Link href={verdict.url} openNewTab>{verdict.title}</Link>
-        </SectionMessage>
-      ) : null}
       {loading ? (
         <Inline space="space.100" alignBlock="center">
           <Spinner size="small" />
@@ -457,115 +537,170 @@ function CourtroomPanel({
       ) : null}
       {snapshot ? (
         <>
-          <Inline space="space.150" shouldWrap>
-            <Box xcss={panelStyle}>
-              <Stack space="space.100">
-                <Heading size="small">Ship case</Heading>
-                {shipCase.length
-                  ? shipCase.map((item, index) => <Text key={`ship-${index}`}>{item}</Text>)
-                  : <Text>No positive evidence is available from the connected sources yet.</Text>}
-              </Stack>
-            </Box>
-            <Box xcss={panelStyle}>
-              <Stack space="space.100">
-                <Heading size="small">Don&apos;t ship case</Heading>
-                {dontShipCase.length
-                  ? dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)
-                  : <Text>No blocking evidence was found in the connected sources.</Text>}
-              </Stack>
-            </Box>
-          </Inline>
-          {(snapshot?.cases?.caveats || []).length ? (
-            <Stack space="space.050">
-              {snapshot.cases.caveats.map((item) => <Text key={item} color="color.text.subtle">{item}</Text>)}
-            </Stack>
+          {/* 1. One-Line Recommendation */}
+          {actionPlan ? (
+            <SectionMessage
+              appearance={snapshot.cases.riskLevel === 'HIGH' ? 'warning' : 'confirmation'}
+              title={actionPlan.oneLineRecommendation}
+            >
+              {actionPlan.cutAndShipSuggestion ? <Text>{actionPlan.cutAndShipSuggestion}</Text> : null}
+              <Inline space="space.100" shouldWrap>
+                {versionId && actionPlan.deferKeys?.length ? (
+                  <Button appearance="warning" isDisabled={actionBusy} onClick={handleCutAndShip}>
+                    {actionBusy ? 'Updating Jira...' : `Proceed: Defer ${actionPlan.deferKeys.join(', ')} & Ship Rest`}
+                  </Button>
+                ) : null}
+                {actionPlan.compressionPlan?.proposedUpdates?.length ? (
+                  <Button appearance="subtle" isDisabled={actionBusy} onClick={handleCompressSchedule}>
+                    Apply Schedule Compression
+                  </Button>
+                ) : null}
+              </Inline>
+            </SectionMessage>
           ) : null}
+
+          {actionNotice ? (
+            <SectionMessage appearance="success" title="Release plan updated">
+              <Text>{actionNotice}</Text>
+            </SectionMessage>
+          ) : null}
+
+          {/* 2. Why This Release Is At Risk */}
           <Box xcss={panelStyle}>
             <Stack space="space.100">
-              <Heading size="small">Historical evidence</Heading>
-              {historicalFindings.length ? historicalFindings.map((finding) => (
-                <Inline key={`${finding.source}-${finding.id}`} space="space.100" shouldWrap>
-                  {finding.url
-                    ? <Link href={finding.url} openNewTab>{finding.title}</Link>
-                    : <Text>{finding.title}</Text>}
-                  <Lozenge appearance={riskAppearance(finding.severity)}>{finding.severity}</Lozenge>
-                  <Tooltip content={finding.fullSnippet || finding.snippet}>
-                    <Text>{finding.snippet}</Text>
-                  </Tooltip>
-                </Inline>
-              )) : historyLoading
-                ? <Text>Historical evidence is still being scanned.</Text>
-                : evidence?.state === 'partial'
-                  ? <Text>The historical scan was incomplete; review the warning above before treating this as a clean result.</Text>
-                  : historicalRisk?.status === 'unavailable'
-                    ? <Text>Historical evidence is unavailable; this is not a no-match result.</Text>
-                    : <Text>No matching historical evidence was returned.</Text>}
+              <Heading size="small">Why this release is at risk</Heading>
+              {dontShipCase.length
+                ? dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)
+                : <Text>No blocking issues or high-risk historical warnings detected.</Text>}
             </Stack>
           </Box>
+
+          {/* 3. Record Release Decision */}
           <Box xcss={panelStyle}>
-            <Stack space="space.150">
-              <Heading size="small">Record the release decision</Heading>
-              <Select
-                inputId="courtroom-decision"
-                options={[
-                  listOption('Approve Release', 'Approve Release'),
-                  listOption('Delay Release', 'Delay Release'),
-                  listOption('Ship with Conditions', 'Ship with Conditions'),
-                ]}
-                value={listOption(decision, decision)}
-                onChange={(option) => setDecision(option?.value || 'Delay Release')}
-              />
-              <Label labelFor="courtroom-space">Confluence space</Label>
-              <Select
-                inputId="courtroom-space"
-                options={spaces.map((space) => listOption(spaceOptionLabel(space), space.key))}
-                value={spaces.find((space) => space.key === spaceKey)
-                  ? listOption(spaceOptionLabel(spaces.find((space) => space.key === spaceKey)), spaceKey)
-                  : null}
-                onChange={(option) => setSpaceKey(option?.value || '')}
-              />
+            <Stack space="space.100">
+              <Heading size="small">Record release decision</Heading>
+              <Inline space="space.100" alignBlock="end" shouldWrap>
+                <Select
+                  inputId="courtroom-decision"
+                  options={[
+                    listOption('Approve Release', 'Approve Release'),
+                    listOption('Delay Release', 'Delay Release'),
+                    listOption('Ship with Conditions', 'Ship with Conditions'),
+                  ]}
+                  value={listOption(decision, decision)}
+                  onChange={(option) => setDecision(option?.value || 'Delay Release')}
+                />
+                <Textfield
+                  placeholder="Target date / condition (e.g. Delay to Monday)"
+                  value={targetDate}
+                  onChange={(event) => setTargetDate(event.target.value)}
+                />
+                <Button
+                  appearance="primary"
+                  isDisabled={saving || loading || historyLoading || !historicalRisk
+                    || historicalRisk.status === 'scanning' || (syncConfluence && !spaceKey) || !rationale.trim()}
+                  onClick={submitVerdict}
+                >
+                  {saving
+                    ? 'Saving...'
+                    : syncConfluence
+                      ? 'Confirm & Sync to Confluence'
+                      : 'Confirm Decision'}
+                </Button>
+              </Inline>
               <Textfield
-                label="Target date or shipping conditions"
-                value={targetDate}
-                onChange={(event) => setTargetDate(event.target.value)}
-                placeholder="For example, Delay to Monday"
-              />
-              <Textfield
-                label="Rationale"
+                placeholder="Rationale (pre-drafted from live evidence)"
                 value={rationale}
                 onChange={(event) => setRationale(event.target.value)}
-                placeholder="Explain the decision and required mitigations"
               />
-              <Button
-                appearance="primary"
-                isDisabled={saving || loading || historyLoading || !historicalRisk
-                  || historicalRisk.status === 'scanning' || !spaceKey || !rationale.trim()}
-                onClick={submitVerdict}
-              >
-                {saving ? 'Saving verdict...' : 'Save verdict to Confluence'}
-              </Button>
+              <Inline space="space.150" alignBlock="center" shouldWrap>
+                <Checkbox
+                  label="Optional: Sync to Confluence Release Listing"
+                  isChecked={syncConfluence}
+                  onChange={() => setSyncConfluence(!syncConfluence)}
+                />
+                {syncConfluence ? (
+                  <Select
+                    inputId="courtroom-space"
+                    options={spaces.map((space) => listOption(spaceOptionLabel(space), space.key))}
+                    value={spaces.find((space) => space.key === spaceKey)
+                      ? listOption(spaceOptionLabel(spaces.find((space) => space.key === spaceKey)), spaceKey)
+                      : null}
+                    onChange={(option) => setSpaceKey(option?.value || '')}
+                  />
+                ) : null}
+              </Inline>
+              {localDecisionNotice ? (
+                <SectionMessage appearance="confirmation" title="Release decision confirmed">
+                  <Text>{localDecisionNotice}</Text>
+                </SectionMessage>
+              ) : null}
+              {savedPage ? (
+                <SectionMessage appearance="success" title="Verdict synced to Confluence">
+                  {savedPage.pageUrl
+                    ? <Link href={savedPage.pageUrl} openNewTab>{savedPage.title}</Link>
+                    : <Text>{savedPage.title}</Text>}
+                </SectionMessage>
+              ) : null}
             </Stack>
           </Box>
+
+          {/* 4. Impacting Stories to Focus On First */}
+          {actionPlan?.focusQueue?.length ? (
+            <Box xcss={panelStyle}>
+              <Stack space="space.075">
+                <Heading size="small">Impacting stories to focus on first</Heading>
+                {actionPlan.focusQueue.map((item, idx) => (
+                  <Inline key={item.key} space="space.100" alignBlock="center" shouldWrap>
+                    <Lozenge appearance={item.impactTier === 'MAIN' ? 'removed' : item.downstreamCount ? 'moved' : 'default'}>
+                      #{idx + 1} · {item.impactTier}
+                    </Lozenge>
+                    <Link href={`${siteUrl}/browse/${encodeURIComponent(item.key)}`} openNewTab>
+                      {item.key} · {item.summary}
+                    </Link>
+                    <Text>
+                      {item.status} · Due: {item.plannedDate ?? 'No date'}
+                      {item.downstreamCount ? ` · Blocks ${item.downstreamCount} downstream` : ''}
+                      {item.upstream?.length ? ` · Blocked by ${item.upstream.join(', ')}` : ''}
+                    </Text>
+                  </Inline>
+                ))}
+              </Stack>
+            </Box>
+          ) : null}
+
+          {/* 5. Historical Risks Found */}
+          {historicalFindings.length > 0 || historyLoading || evidence?.state === 'partial' ? (
+            <Box xcss={panelStyle}>
+              <Stack space="space.100">
+                <Heading size="small">Historical risks found</Heading>
+                {historicalFindings.length ? historicalFindings.map((finding) => (
+                  <Inline key={`${finding.source}-${finding.id}`} space="space.100" shouldWrap>
+                    {finding.url
+                      ? <Link href={finding.url} openNewTab>{finding.title}</Link>
+                      : <Text>{finding.title}</Text>}
+                    <Lozenge appearance={riskAppearance(finding.severity)}>{finding.severity}</Lozenge>
+                    {!isDuplicateTitleSnippet(finding.title, finding.snippet) ? (
+                      <Tooltip content={finding.fullSnippet || finding.snippet}>
+                        <Text>{finding.snippet}</Text>
+                      </Tooltip>
+                    ) : null}
+                  </Inline>
+                )) : historyLoading
+                  ? <Text>Scanning historical Jira &amp; Confluence evidence...</Text>
+                  : <Text>Historical scan was incomplete; review the warning above.</Text>}
+              </Stack>
+            </Box>
+          ) : null}
         </>
       ) : !loading && !error ? (
         <Text>{doneCount} of {releaseCount} selected Jira issues are Done. Refresh evidence to continue.</Text>
       ) : null}
-      {savedPage ? (
-        <SectionMessage appearance="success" title="Verdict saved to Confluence">
-          {savedPage.pageUrl
-            ? <Link href={savedPage.pageUrl} openNewTab>{savedPage.title}</Link>
-            : <Text>{savedPage.title}</Text>}
-        </SectionMessage>
-      ) : null}
-      {blast?.findings ? (
-        <Text>{`${releaseRiskSentence(snapshot?.cases?.riskLevel || blast.findings.riskLevel)} Evidence is rebuilt when saving.`}</Text>
-      ) : null}
-      {siteUrl ? <Text>Verdict pages are created in the selected accessible Confluence space.</Text> : null}
     </Stack>
   );
 }
 
-function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount }) {
+function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, onSeeded }) {
   const [spaces, setSpaces] = useState([]);
   const [spaceKey, setSpaceKey] = useState('');
   const [loadingSpaces, setLoadingSpaces] = useState(true);
@@ -596,6 +731,7 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount }
       const result = await invoke('seedShoppingScenario', { projectKey, spaceKey });
       if (result?.error) throw new Error(result.error);
       setSeedResult(result);
+      if (onSeeded) onSeeded(result);
     } catch (error) {
       setSeedError(error?.message || 'Could not seed the Shopping App scenario.');
     } finally {
@@ -646,10 +782,11 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount }
           </Text>
         </SectionMessage>
       ) : null}
-      <SectionMessage appearance="information" title="Read-only MCP release tools">
+      <SectionMessage appearance="information" title="Sprint-aware & write-capable MCP tools">
         <Text>
-          Rovo MCP exposes check_release_readiness and get_historical_risks. Third-party MCP access
-          must be enabled per app installation in Atlassian Administration before clients can connect.
+          Rovo MCP exposes check-release-readiness, get-historical-risks, get-priority-sprint-stories,
+          match-active-story, and start-or-update-story. Enable third-party MCP tools per installation
+          in Atlassian Administration before IDE clients connect.
         </Text>
       </SectionMessage>
       {graph?.computedAt ? (
@@ -1055,8 +1192,8 @@ function Dashboard() {
         {[
           ['home', 'Home', 'home'],
           ['butterfly', 'Blast', 'project'],
-          ['ghost', 'Ghost', 'warning'],
-          ['courtroom', 'Court', 'release'],
+          ['ghost', 'Past Risks', 'warning'],
+          ['courtroom', 'Courtroom', 'release'],
           ['judge-tools', 'Tools', 'tools'],
         ].map(([key, label, glyph]) => (
           <Button
@@ -1089,6 +1226,28 @@ function Dashboard() {
 
       {!activePanel && !normalizedSearch ? (
         <Stack space="space.150">
+          {graph && blast ? (() => {
+            const quickCases = buildCourtroomCases({
+              graph,
+              blast,
+              history: historicalFindingsForCourtroom(historicalRisk),
+            });
+            return (
+              <SectionMessage
+                appearance={quickCases.riskLevel === 'HIGH' ? 'warning' : 'confirmation'}
+                title={quickCases.actionPlan?.oneLineRecommendation || 'Release Verdict ready'}
+              >
+                <Inline space="space.100" shouldWrap>
+                  <Button appearance="primary" onClick={() => setActivePanel('courtroom')}>
+                    Open Courtroom &amp; Actions
+                  </Button>
+                  <Button appearance="subtle" onClick={() => setActivePanel('butterfly')}>
+                    Inspect Domino Chain
+                  </Button>
+                </Inline>
+              </SectionMessage>
+            );
+          })() : null}
           <Heading size="medium">Release feed</Heading>
           {feedState === 'loading' ? (
             <Box role="status">
@@ -1206,6 +1365,7 @@ function Dashboard() {
               releaseCount={releaseCount}
               verdict={verdict}
               siteUrl={siteUrl}
+              onRefresh={refresh}
             />
           ) : null}
           {activePanel === 'judge-tools' ? (
@@ -1215,6 +1375,11 @@ function Dashboard() {
               siteUrl={siteUrl}
               doneCount={doneCount}
               releaseCount={releaseCount}
+              onSeeded={(result) => {
+                if (result?.versionId) setVersionId(String(result.versionId));
+                setActivePanel('butterfly');
+                refresh();
+              }}
             />
           ) : null}
         </Stack>

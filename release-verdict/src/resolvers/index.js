@@ -7,6 +7,8 @@ import {
   unavailableHistoricalRiskContract,
 } from '../dashboard/service';
 import {
+  applyScheduleCompression,
+  deferIssuesFromRelease,
   listCourtroomSpaces,
   listCourtroomVersions,
   loadCourtroomSnapshot,
@@ -23,23 +25,26 @@ resolver.define('getGhostAnalysis', async (req) => {
     return { error: 'Could not determine the current Jira issue key.' };
   }
   try {
-    return await scanGhostHistory(issueKey, siteUrl, { cloudId: req.context?.cloudId || '' });
+    return await scanGhostHistory(issueKey, siteUrl, {
+      cloudId: req.context?.cloudId || '',
+    });
   } catch (err) {
     return { error: err?.message || 'Failed to run Ghost of Projects Past scan.' };
   }
 });
 
 resolver.define('saveMitigation', async (req) => {
-  const issueKey = req.context?.extension?.issue?.key;
+  const issueKey = req.payload?.issueKey || req.context?.extension?.issue?.key;
   if (!issueKey) {
-    return { error: 'Could not determine the current Jira issue key.' };
+    return { error: 'Could not determine the Jira issue key.' };
   }
   try {
     const mitigation = await saveMitigation(issueKey, {
       acknowledged: req.payload?.acknowledged,
+      ignored: req.payload?.ignored,
       note: req.payload?.note,
     });
-    return { mitigation };
+    return { issueKey, mitigation };
   } catch (err) {
     return { error: err?.message || 'Failed to save mitigation.' };
   }
@@ -142,12 +147,34 @@ resolver.define('saveCourtroomVerdict', async ({ context, payload }) => {
   }
 });
 
+resolver.define('deferIssuesFromRelease', async ({ payload }) => {
+  try {
+    return await deferIssuesFromRelease({
+      versionId: payload?.versionId,
+      issueKeys: payload?.issueKeys,
+    });
+  } catch (error) {
+    return { error: error?.message || 'Could not remove issues from the Jira release.' };
+  }
+});
+
+resolver.define('applyScheduleCompression', async ({ payload }) => {
+  try {
+    return await applyScheduleCompression({
+      updates: payload?.updates,
+    });
+  } catch (error) {
+    return { error: error?.message || 'Could not update Jira due dates.' };
+  }
+});
+
 resolver.define('seedShoppingScenario', async ({ context, payload }) => {
   try {
     return await seedShoppingScenario({
       projectKey: payload?.projectKey || context?.extension?.project?.key,
       spaceKey: payload?.spaceKey,
       siteUrl: context?.siteUrl || '',
+      accountId: context?.accountId || '',
     });
   } catch (error) {
     return { error: error?.message || 'Could not seed the Shopping App scenario.' };

@@ -1,3 +1,4 @@
+import api, { route } from '@forge/api';
 import { listBlastRadiusVersions, loadBlastRadius } from '../blast-radius/forge-adapter';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import {
@@ -8,6 +9,8 @@ import {
 import { listCourtroomSpaces, publishVerdict } from './confluence';
 
 const isProjectKey = (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/i.test(value);
+const isIssueKey = (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(value);
+const isIsoDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 
 export async function listCourtroomVersions(projectKey) {
   if (!isProjectKey(projectKey)) throw new Error('Enter a valid Jira project key.');
@@ -67,6 +70,63 @@ export async function saveCourtroomVerdict({
     throw new Error('The live release selection changed during scanning. Refresh evidence before saving a verdict.');
   }
   return publishVerdict({ snapshot, siteUrl, ...decision });
+}
+
+/**
+ * Human-confirmed Cut & Ship action: removes specified blocked/late tickets
+ * from a Jira fixVersion so the remaining release tickets can ship cleanly.
+ */
+export async function deferIssuesFromRelease({ versionId, issueKeys }) {
+  const normalizedVersionId = normalizeVersionId(versionId);
+  if (!normalizedVersionId) throw new Error('Select a specific Jira fixVersion before removing tickets.');
+  const validKeys = [...new Set((issueKeys || []).map((k) => String(k || '').trim().toUpperCase()))]
+    .filter(isIssueKey)
+    .slice(0, 10);
+  if (!validKeys.length) throw new Error('Provide at least one valid Jira issue key to remove.');
+
+  const updated = [];
+  const failed = [];
+  for (const key of validKeys) {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}`, {
+      method: 'PUT',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        update: {
+          fixVersions: [{ remove: { id: normalizedVersionId } }],
+        },
+      }),
+    });
+    if (res.ok) updated.push(key);
+    else failed.push({ key, status: res.status });
+  }
+  return { versionId: normalizedVersionId, updated, failed };
+}
+
+/**
+ * Human-confirmed Schedule Compression action: updates Jira due dates
+ * for tickets confirmed in the compression plan.
+ */
+export async function applyScheduleCompression({ updates }) {
+  const validUpdates = (Array.isArray(updates) ? updates : [])
+    .filter((item) => isIssueKey(item?.key) && isIsoDate(item?.proposedDueDate))
+    .slice(0, 15);
+  if (!validUpdates.length) throw new Error('Provide at least one valid { key, proposedDueDate } update.');
+
+  const updated = [];
+  const failed = [];
+  for (const item of validUpdates) {
+    const key = item.key.trim().toUpperCase();
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}`, {
+      method: 'PUT',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: { duedate: item.proposedDueDate },
+      }),
+    });
+    if (res.ok) updated.push({ key, dueDate: item.proposedDueDate });
+    else failed.push({ key, status: res.status });
+  }
+  return { updated, failed };
 }
 
 export { listCourtroomSpaces };

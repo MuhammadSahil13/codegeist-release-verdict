@@ -1,6 +1,6 @@
 import { blockingLinks, normalizeIssue } from './graph.mjs';
 
-const fields = ['summary', 'status', 'priority', 'duedate', 'assignee', 'issuelinks', 'components', 'labels', 'fixVersions', 'project', 'updated'];
+const fields = ['summary', 'status', 'priority', 'duedate', 'assignee', 'issuelinks', 'components', 'labels', 'fixVersions', 'project', 'updated', 'timeestimate', 'timeoriginalestimate'];
 const batchSize = 50;
 const maxExternal = 500;
 const isIssueKey = (key) => typeof key === 'string' && /^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(key);

@@ -49,7 +49,7 @@ test('release brief combines live blockers and historical risk evidence', () => 
   assert.ok(cases.dontShipCase.some((item) => /overdue|historical risk/i.test(item)));
 });
 
-test('buffer-absorbed issues are positive evidence and not counted as impacted', () => {
+test('compressed-window issues are surfaced as schedule pressure in Don\'t Ship, not Ship', () => {
   const cases = buildCourtroomCases({
     graph: {
       projectKey: 'KAN',
@@ -57,10 +57,11 @@ test('buffer-absorbed issues are positive evidence and not counted as impacted',
       nodes: [{ key: 'KAN-2', summary: 'Buffered task', inRelease: true, done: false }],
     },
     blast: {
+      items: [{ key: 'KAN-2', summary: 'Buffered task', inRelease: true, done: false, downstreamCount: 0, daysLate: 0, priority: 'Medium', state: 'buffered', plannedDate: '2026-12-18', upstream: [], downstream: [] }],
       findings: {
         activeBlockers: [],
         blockedItems: [],
-        bufferedItems: [{ key: 'KAN-2' }],
+        bufferedItems: [{ key: 'KAN-2', absorbedSlack: 2 }],
       },
     },
     history: {
@@ -70,9 +71,10 @@ test('buffer-absorbed issues are positive evidence and not counted as impacted',
       coverage: { scanned: 1, requested: 1 },
     },
   });
-  assert.ok(cases.shipCase.some((item) => /1 issue currently has its dependency delay absorbed/.test(item)));
+  assert.ok(cases.dontShipCase.some((item) => /compressed working window/i.test(item)));
   assert.equal(cases.blockedItems.length, 0);
-  assert.ok(!cases.dontShipCase.some((item) => /buffer|absorbed/i.test(item)));
+  assert.ok(!cases.shipCase.some((item) => /buffer|absorbed/i.test(item)));
+  assert.ok(cases.actionPlan.oneLineRecommendation.length > 0);
 });
 
 test('Confluence finding contract preserves Jira and page sources', () => {

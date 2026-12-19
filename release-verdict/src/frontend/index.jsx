@@ -23,8 +23,8 @@ import {
   ghostSourceLabel,
   ghostUnknownReason,
   relatedWorkLabel,
+  sourceActionQuestion,
 } from '@codegeist/ghost-core/labels';
-import { countLabel } from '../text.mjs';
 
 const cardStyle = xcss({
   backgroundColor: 'elevation.surface.sunken',
@@ -41,6 +41,13 @@ const sourceAppearance = (source) => {
   if (source === 'VERDICT') return 'new';
   if (source === 'CONFLUENCE') return 'inprogress';
   return 'default';
+};
+
+const isDuplicateTitleSnippet = (title, snippet) => {
+  const clean = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const t = clean(title);
+  const sn = clean(snippet);
+  return !sn || sn === t || t.endsWith(sn);
 };
 
 const App = () => {
@@ -73,11 +80,12 @@ const App = () => {
     loadGhost();
   }, [loadGhost]);
 
-  const handleSaveMitigation = async (acknowledged) => {
+  const handleSaveMitigation = async (acknowledged, ignored = false) => {
     setSavingMitigation(true);
     try {
       const res = await invoke('saveMitigation', {
         acknowledged,
+        ignored,
         note: mitigationNote,
       });
       if (res?.error) {
@@ -122,27 +130,37 @@ const App = () => {
     findings,
     jiraStatus,
     confluenceStatus,
-    teamworkGraph,
     mitigation,
   } = data;
   const isMitigated = Boolean(mitigation?.acknowledged);
+  const isIgnored = Boolean(mitigation?.ignored) && !isMitigated;
   // The same count is used in the headline, the heading, and the dashboard.
   const matchCount = ghostMatchCount(data);
-  const banner = ghostBanner({ riskLevel, acknowledged: isMitigated });
+  const banner = ghostBanner({ riskLevel, acknowledged: isMitigated || isIgnored });
+  const goNoGo = isMitigated || isIgnored
+    ? { label: 'GO AHEAD', appearance: 'success' }
+    : riskLevel === 'HIGH'
+      ? { label: 'HOLD — RESOLVE FIRST', appearance: 'removed' }
+      : riskLevel === 'MEDIUM'
+        ? { label: 'REVIEW BEFORE SHIPPING', appearance: 'moved' }
+        : riskLevel === 'LOW'
+          ? { label: 'GO AHEAD', appearance: 'success' }
+          : { label: 'CHECK SOURCES', appearance: 'default' };
 
   return (
     <Stack space="space.200">
       {/* Header Row */}
-      <Inline space="space.100" alignBlock="center" spread="space-between">
-        <Inline space="space.100" alignBlock="center">
+      <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
           <Heading size="small">{GHOST_LABELS.title}</Heading>
-          {riskLevel === 'UNKNOWN' && !isMitigated ? (
+          <Lozenge appearance={goNoGo.appearance}>{goNoGo.label}</Lozenge>
+          {riskLevel === 'UNKNOWN' && !isMitigated && !isIgnored ? (
             <Tooltip content={ghostUnknownReason({ jiraStatus, confluenceStatus })}>
               <Lozenge appearance={riskAppearance(riskLevel)}>{`${riskLevel} HISTORICAL RISK`}</Lozenge>
             </Tooltip>
           ) : (
-            <Lozenge appearance={isMitigated ? 'success' : riskAppearance(riskLevel)}>
-              {isMitigated ? GHOST_LABELS.mitigatedBadge : `${riskLevel} HISTORICAL RISK`}
+            <Lozenge appearance={isMitigated ? 'success' : isIgnored ? 'default' : riskAppearance(riskLevel)}>
+              {isMitigated ? GHOST_LABELS.mitigatedBadge : isIgnored ? 'IGNORED BY DEVELOPER' : `${riskLevel} HISTORICAL RISK`}
             </Lozenge>
           )}
         </Inline>
@@ -151,23 +169,18 @@ const App = () => {
         </Button>
       </Inline>
 
+      <Text color="color.text.subtle">{GHOST_LABELS.explainer}</Text>
+
       {/* Primary Warning / All-Clear Banner */}
-      <SectionMessage appearance={banner.appearance} title={banner.title}>
+      <SectionMessage
+        appearance={banner.appearance}
+        title={isIgnored ? 'Warning ignored by developer' : banner.title}
+      >
         <Text>{headline}</Text>
-        <Text>{GHOST_LABELS.evidenceDisclaimer}</Text>
-        {isMitigated && mitigation?.note ? (
+        {(isMitigated || isIgnored) && mitigation?.note ? (
           <Text>{GHOST_LABELS.mitigationNoteLine(mitigation.note)}</Text>
         ) : null}
       </SectionMessage>
-      {/* Graph enrichment is extra context, not evidence: one quiet line, never a warning banner. */}
-      {teamworkGraph ? (
-        <Text color="color.text.subtle">
-          {teamworkGraph.status === 'ready'
-            ? `Teamwork Graph: ${countLabel(teamworkGraph.sourceCount, 'related source')} loaded.`
-            : `Teamwork Graph related work unavailable${teamworkGraph.reason ? ` (${teamworkGraph.reason.replace(/\.$/, '')})` : ''}. Jira and Confluence evidence above is unaffected.`}
-        </Text>
-      ) : null}
-
       {/* Confluence status hint if user hasn't consented Confluence yet */}
       {confluenceStatus !== 'ok' ? (
         <SectionMessage appearance="information" title="Confluence history not connected yet">
@@ -207,9 +220,19 @@ const App = () => {
                   </Inline>
                 </Inline>
 
-                <Tooltip content={item.fullSnippet || item.snippet}>
-                  <Text>{item.snippet}</Text>
-                </Tooltip>
+                <Text>{sourceActionQuestion(item.source)}</Text>
+
+                {!isDuplicateTitleSnippet(item.title, item.snippet) ? (
+                  <Tooltip content={item.fullSnippet || item.snippet}>
+                    <Text>{item.snippet}</Text>
+                  </Tooltip>
+                ) : null}
+                {item.contactName ? (
+                  <Text>Contact to ask: {item.contactName}{item.contactRole ? ` (${item.contactRole})` : ''}</Text>
+                ) : null}
+                {item.teamworkGraph?.contributors?.length ? (
+                  <Text>Contact / Contributors: {item.teamworkGraph.contributors.join(', ')}</Text>
+                ) : null}
                 {item.teamworkGraph?.relatedJiraWorkItems?.map((workItem) => (
                   workItem.url
                     ? (
@@ -224,9 +247,6 @@ const App = () => {
                     ? <Link key={`${item.id}-${page.title}`} href={page.url} openNewTab>Linked Confluence page: {page.title}</Link>
                     : <Text key={`${item.id}-${page.title}`}>Linked Confluence page: {page.title}</Text>
                 ))}
-                {item.teamworkGraph?.contributors?.length ? (
-                  <Text>Contributors: {item.teamworkGraph.contributors.join(', ')}</Text>
-                ) : null}
 
                 <Inline space="space.050" alignBlock="center" shouldWrap>
                   {item.matchedRisks.slice(0, 4).map((risk) => (
@@ -257,19 +277,28 @@ const App = () => {
               value={mitigationNote}
               onChange={(e) => setMitigationNote(e.target.value)}
             />
-            <Inline space="space.100">
+            <Inline space="space.100" shouldWrap>
               <Button
                 appearance="primary"
                 isLoading={savingMitigation}
-                onClick={() => handleSaveMitigation(true)}
+                onClick={() => handleSaveMitigation(true, false)}
               >
                 {isMitigated ? GHOST_LABELS.mitigationUpdate : GHOST_LABELS.mitigationSave}
               </Button>
-              {isMitigated ? (
+              {!isIgnored ? (
                 <Button
                   appearance="subtle"
                   isDisabled={savingMitigation}
-                  onClick={() => handleSaveMitigation(false)}
+                  onClick={() => handleSaveMitigation(false, true)}
+                >
+                  Ignore Warning
+                </Button>
+              ) : null}
+              {isMitigated || isIgnored ? (
+                <Button
+                  appearance="subtle"
+                  isDisabled={savingMitigation}
+                  onClick={() => handleSaveMitigation(false, false)}
                 >
                   {GHOST_LABELS.mitigationReopen}
                 </Button>

@@ -165,7 +165,7 @@ test('unknown version or malformed project keys are rejected without an API call
   await assert.rejects(readGraph(request, { projectKey: 'APP" OR project is not empty' }), /valid Jira project/);
 });
 
-test('live normalization uses due dates only; simulations still shift the chain', async () => {
+test('live normalization factors Jira time estimates into impacted dates and simulations', async () => {
   const dateIssue = (key, duedate, links = []) => ({ key, fields: {
     summary: key, duedate, issuelinks: links, timeestimate: 172800,
   } });
@@ -173,7 +173,8 @@ test('live normalization uses due dates only; simulations still shift the chain'
     dateIssue('APP-1', '2026-12-14', [outward('APP-2')]),
     dateIssue('APP-2', '2026-12-16', [inward('APP-1')]),
   ] }), { projectKey: 'APP', now: new Date('2026-12-16T12:00:00Z') });
-  assert.equal(node(computeBlastRadius(graph), 'APP-2').state, 'buffered');
-  assert.equal(node(computeBlastRadius(graph, { key: 'APP-1', days: 3 }), 'APP-2').impactedDate, '2026-12-19');
+  assert.equal(node(computeBlastRadius(graph), 'APP-2').state, 'impacted');
+  assert.equal(node(computeBlastRadius(graph), 'APP-2').impactedDate, '2026-12-22');
+  assert.equal(node(computeBlastRadius(graph, { key: 'APP-1', days: 3 }), 'APP-2').impactedDate, '2026-12-25');
   assert.equal(computeBlastRadius(graph).findings.fixVersion, '');
 });

@@ -1,11 +1,20 @@
 modules:
+  jira:issueContext:
+    - key: ghost-issue-context
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Past Risk Check
+      label: Past Risk Check
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   jira:issuePanel:
     - key: ghost-issue-panel
       resource: main
       resolver:
         function: resolver
       render: native
-      title: Release Verdict — Ghost Check
+      title: Release Verdict — Past Risk Check
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   jira:projectPage:
     - key: release-verdict-project-page
@@ -15,65 +24,80 @@ modules:
       render: native
       title: Release Verdict
   rovo:agent:
-    - key: past-mistake-agent
-      name: Release Verdict Ghost
-      description: Generates semantic keywords for a Jira ticket and searches project history & Confluence to warn about past mistakes before shipping.
+    - key: release-verdict-advisor
+      name: Release Verdict Advisor
+      description: Recommends schedule compression, story focus order, and Cut & Ship scope adjustments for Jira releases with human confirmation.
       prompt: >
-        You are the Release Verdict Past Mistake Recognizer.
-        When a user asks you to check a Jira ticket (for example EX-5) for past mistakes or historical risks:
-        1. First call the "fetch-ticket-for-keywords" action with the issueKey to read the ticket's summary, description, labels, and projectKey.
-        2. From the ticket's meaning, generate 6 to 10 high-signal search keywords and real-world synonyms (not just words copied from the title — include related feature terms and failure terms like duplicate, rollback, revert, billing, charge, timeout, regression when relevant).
-        3. Call the "search-past-mistakes" action with the projectKey, issueKey, and your comma-separated keywords.
-        4. Carefully inspect the returned Jira tickets (including their comments) and Confluence pages. Filter out unrelated false positives.
-        5. Present a crisp response with:
-           - The semantic keywords you generated and the JQL query used.
-           - A clear Risk Verdict (HIGH / MEDIUM / LOW).
-           - Any real past mistakes, rollbacks, bugs, or postmortems that apply, citing exact ticket keys/page titles and asking if the past issue has been prevented here.
+        You are the Release Verdict Advisor for Jira release managers.
+        When asked about a release (for example Shopping App v2.0 in MOBL):
+        1. Call "propose-release-rescue" with projectKey and optional fixVersion.
+        2. Clearly explain:
+           - Which exact tickets went late and caused the delay.
+           - The story-by-story focus queue (remaining tickets, due dates, active blockers, highest downstream impact first).
+           - Any Schedule Compression plan combining slack across downstream tickets to stay on time.
+           - Any Cut & Ship option (which 1-3 blocked tickets could be removed from the release so the rest can ship cleanly).
+        3. Always end with a crisp one-line recommendation and ask "Shall we proceed?" BEFORE calling any write action.
+        4. Only after the user explicitly confirms, call "apply-schedule-compression" (to update due dates) or "defer-blocked-issues" (to remove confirmed tickets from the fixVersion).
       conversationStarters:
-        - Check EX-5 for past mistakes
-        - Generate search keywords and scan history for EX-5
+        - Analyze Shopping App v2.0 in MOBL and suggest how to ship on time
+        - What should the team focus on next in MOBL?
       actions:
-        - fetch-ticket-for-keywords
-        - search-past-mistakes
+        - propose-release-rescue
+        - apply-schedule-compression
+        - defer-blocked-issues
   rovo:mcp:
     - key: release-verdict-mcp
       name: Release Verdict MCP
       tools:
         - check-release-readiness
         - get-historical-risks
+        - get-priority-sprint-stories
+        - match-active-story
+        - start-or-update-story
   action:
-    - key: fetch-ticket-for-keywords
-      name: Fetch Ticket Details
-      function: fetchTicketFn
+    - key: propose-release-rescue
+      name: Propose Release Rescue
+      function: proposeRescueFn
       actionVerb: GET
-      description: Fetches a Jira ticket's summary, description, labels, components, and project key so the agent can generate semantic search keywords.
-      inputs:
-        issueKey:
-          title: Issue Key
-          type: string
-          required: true
-          description: The Jira issue key to inspect (e.g., EX-5).
-    - key: search-past-mistakes
-      name: Search Past Mistakes by Keywords
-      function: searchPastMistakesFn
-      actionVerb: GET
-      description: Runs a server-side Jira JQL OR-search across the project and a Confluence CQL search using agent-generated semantic keywords.
+      description: Analyzes a Jira project or release and returns root-cause blockers, story-by-story focus order, Cut & Ship scope-cut options, and a schedule compression plan.
       inputs:
         projectKey:
           title: Project Key
           type: string
           required: true
-          description: The Jira project key to search within (e.g., EX).
-        issueKey:
-          title: Current Issue Key
+          description: Jira project key (for example, MOBL).
+        fixVersion:
+          title: Release Name
           type: string
           required: false
-          description: The current Jira issue key to exclude from historical matches.
-        keywords:
-          title: Semantic Keywords
+          description: Exact Jira release name (leave blank for the next unreleased version).
+    - key: apply-schedule-compression
+      name: Apply Schedule Compression
+      function: applyCompressionFn
+      actionVerb: UPDATE
+      description: Updates Jira due dates for confirmed tickets in a schedule compression plan. Only call after user confirmation.
+      inputs:
+        updates:
+          title: Due Date Updates
           type: string
           required: true
-          description: Comma-separated list of 6 to 10 semantic keywords and synonyms generated by the agent (e.g., payment, checkout, express, duplicate, charge, rollback).
+          description: Comma-separated KEY:YYYY-MM-DD pairs (for example, MOBL-61:2026-12-17, MOBL-62:2026-12-18).
+    - key: defer-blocked-issues
+      name: Defer Blocked Issues
+      function: deferIssuesFn
+      actionVerb: UPDATE
+      description: Removes confirmed blocked or late tickets from a Jira fixVersion so the rest of the release can ship cleanly. Only call after user confirmation.
+      inputs:
+        versionId:
+          title: Fix Version ID
+          type: string
+          required: true
+          description: Numeric Jira version ID returned by propose-release-rescue.
+        issueKeys:
+          title: Issue Keys to Remove
+          type: string
+          required: true
+          description: Comma-separated Jira issue keys to remove from the release (for example, MOBL-60).
     - key: check-release-readiness
       name: Check Release Readiness
       function: mcpCheckReady
@@ -100,18 +124,84 @@ modules:
           title: Jira Issue Key
           type: string
           required: true
-          description: The issue key to scan, such as KAN-4.
+          description: The issue key to scan, such as MOBL-59.
+    - key: get-priority-sprint-stories
+      name: Get Priority Sprint Stories
+      function: mcpPriorityStories
+      actionVerb: GET
+      description: Returns active non-Done stories ranked by Butterfly Effect downstream blast radius and urgency so the IDE can recommend which story to focus on today.
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: Jira project key (for example, MOBL).
+        fixVersion:
+          title: Release Name
+          type: string
+          required: false
+          description: Optional Jira release name; defaults to the next unreleased version.
+    - key: match-active-story
+      name: Match Active Sprint Story
+      function: mcpMatchStory
+      actionVerb: GET
+      description: Matches a developer task description to the most relevant active Jira story and Ghost historical warnings so the IDE asks for confirmation before coding.
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: Jira project key (for example, MOBL).
+        taskDescription:
+          title: Task Description
+          type: string
+          required: true
+          description: What the developer wants to build or fix.
+    - key: start-or-update-story
+      name: Start or Update Jira Story
+      function: mcpUpdateStory
+      actionVerb: UPDATE
+      description: Human-confirmed write tool to move a confirmed Jira story to In Progress, add a progress comment, or save a Ghost mitigation note.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The confirmed Jira issue key (for example, MOBL-59).
+        transitionToInProgress:
+          title: Move to In Progress
+          type: boolean
+          required: false
+          description: Set true to transition the story to In Progress.
+        comment:
+          title: Comment
+          type: string
+          required: false
+          description: Optional Jira comment to post on the story.
+        mitigationNote:
+          title: Ghost Mitigation Note
+          type: string
+          required: false
+          description: Optional Ghost risk mitigation note to save on the story.
   function:
     - key: resolver
       handler: index.handler
-    - key: fetchTicketFn
-      handler: index.fetchTicketForKeywords
-    - key: searchPastMistakesFn
-      handler: index.searchPastMistakesByKeywords
+    - key: proposeRescueFn
+      handler: index.proposeReleaseRescueAction
+    - key: applyCompressionFn
+      handler: index.applyScheduleCompressionAction
+    - key: deferIssuesFn
+      handler: index.deferBlockedIssuesAction
     - key: mcpCheckReady
       handler: index.checkReleaseReadinessTool
     - key: mcpGetRisks
       handler: index.getHistoricalRisksTool
+    - key: mcpPriorityStories
+      handler: index.getPrioritySprintStoriesTool
+    - key: mcpMatchStory
+      handler: index.matchActiveStoryTool
+    - key: mcpUpdateStory
+      handler: index.startOrUpdateStoryTool
 resources:
   - key: main
     path: src/frontend/index.jsx

@@ -1,9 +1,13 @@
 export { handler } from './resolvers';
 export {
-  fetchTicketForKeywords,
-  searchPastMistakesByKeywords,
-} from './rovo/pastMistakeActions';
+  proposeReleaseRescueAction,
+  applyScheduleCompressionAction,
+  deferBlockedIssuesAction,
+} from './rovo/releaseAdvisorActions';
 export {
   checkReleaseReadinessTool,
   getHistoricalRisksTool,
+  getPrioritySprintStoriesTool,
+  matchActiveStoryTool,
+  startOrUpdateStoryTool,
 } from './mcp/handlers';

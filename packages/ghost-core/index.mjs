@@ -94,7 +94,7 @@ async function searchPastJiraIssues({
   excludedIssueKeys = [],
   excludedFixVersionNames = [],
 }, forgeClient) {
-  const client = requireForgeClient(forgeClient);
+  requireForgeClient(forgeClient || { api, route });
   if (!projectKey || !keywords.length) return { findings: [], status: 'ok', query: '' };
   const excludedVersions = [...new Set([
     ...currentFixVersions.map((version) => version.name),
@@ -104,14 +104,18 @@ async function searchPastJiraIssues({
     ? ` AND (fixVersion is EMPTY OR fixVersion NOT IN (${excludedVersions.map(quoteJql).join(', ')}))`
     : '';
   const issueClause = currentIssueKey ? ` AND key != "${currentIssueKey}"` : '';
-  const jql = `project = "${projectKey}"${issueClause}${versionClause} ORDER BY updated DESC`;
+  const safeTerms = keywords.slice(0, 6).map((term) => term.replace(/[^a-z0-9_-]/gi, '')).filter((t) => t.length >= 2);
+  const textClause = safeTerms.length
+    ? ` AND (${safeTerms.map((term) => `text ~ ${quoteJql(term)}`).join(' OR ')})`
+    : '';
+  const jql = `project = "${projectKey}"${issueClause}${versionClause}${textClause} ORDER BY updated DESC`;
   const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({
       jql,
       maxResults: 40,
-      fields: ['summary', 'description', 'status', 'resolution', 'labels', 'updated', 'comment', 'issuetype', 'fixVersions'],
+      fields: ['summary', 'description', 'status', 'resolution', 'labels', 'updated', 'comment', 'issuetype', 'fixVersions', 'assignee', 'reporter'],
     }),
   });
   if (!response.ok) {
@@ -148,12 +152,16 @@ async function searchPastJiraIssues({
       || (analysis.matchedRisks.length >= 1 && analysis.matchedKeywords.length >= 2)
       ? 'HIGH'
       : analysis.matchedRisks.length ? 'MEDIUM' : 'LOW';
+    const contactName = fields.assignee?.displayName || fields.reporter?.displayName || '';
+    const contactRole = fields.assignee?.displayName ? 'Assignee' : fields.reporter?.displayName ? 'Reporter' : '';
     findings.push({
       id: item.key,
       graphIssueId: item.id,
       source: 'JIRA',
       title: `${item.key}: ${summary}`,
       status: fields.status?.name || 'Unknown',
+      contactName,
+      contactRole,
       severity,
       score: analysis.score,
       matchedKeywords: analysis.matchedKeywords,
@@ -193,9 +201,10 @@ async function searchConfluencePages(keywords, siteUrl, forgeClient) {
       const excerpt = completeExcerpt(stripHtml(item.excerpt || ''));
       const analysis = analyzeMatch(`${title}. ${excerpt}`, keywords);
       if (!analysis.matchedKeywords.length) continue;
+      if (!analysis.matchedRisks.length && analysis.matchedKeywords.length < 2) continue;
       const severity = analysis.matchedRisks.length
         ? 'HIGH'
-        : analysis.matchedKeywords.length >= 2 ? 'MEDIUM' : 'LOW';
+        : 'MEDIUM';
       const webui = content._links?.webui || item.url || '';
       const url = webui.startsWith('http')
         ? webui
@@ -294,6 +303,7 @@ export async function saveMitigation(issueKey, input = {}, forgeClient) {
   if (note.length > 500) throw new Error('Mitigation notes must be 500 characters or fewer.');
   const value = {
     acknowledged: Boolean(input.acknowledged),
+    ignored: Boolean(input.ignored),
     note,
     updatedAt: new Date().toISOString(),
   };
@@ -337,15 +347,11 @@ export async function scanGhostHistory(issueKey, siteUrl = '', options = {}) {
     readMitigation(issueKey, forgeClient),
   ]);
   const allFindings = history.findings;
-  const top = allFindings[0];
-  const riskSummary = top?.matchedRisks?.length
-    ? ` (${top.matchedRisks.slice(0, 3).join(', ')})`
-    : '';
   const headline = allFindings.length
-    ? `Found ${countLabel(allFindings.length, 'historical match', 'historical matches')} to review. Top warning from "${top.title}"${riskSummary}: "${top.snippet}" — Has this been addressed?`
+    ? `${countLabel(allFindings.length, 'related past issue or doc', 'related past issues or docs')} found — review below before shipping.`
     : history.riskLevel === 'UNKNOWN'
-      ? 'Historical evidence is incomplete; no findings is not a low-risk result.'
-      : 'No concerning past incidents found for this ticket.';
+      ? 'Past Risk Check is incomplete; retry to verify all sources.'
+      : 'No past incident risks found for this ticket.';
   return {
     issue: {
       key: record.key,

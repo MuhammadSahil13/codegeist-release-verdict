@@ -4,11 +4,11 @@ import { findSpaceByKey, normalizeSpaceKey, validSpaceKey } from '../courtroom/l
 
 const scenarioLabel = 'rv-shopping-v2';
 const scenarioIssues = [
-  { index: '01', summary: 'Payment API idempotency support', description: 'Implement idempotency keys for payment requests; this overdue blocker affects checkout and the launch.', dueOffset: -2 },
-  { index: '02', summary: 'Checkout payment integration test', description: 'Verify checkout uses the Payment API idempotency key and rejects duplicate submissions.', dueOffset: 1 },
-  { index: '03', summary: 'Add one-click payment', description: 'Add one-click payment to checkout. Confirm retries cannot charge a customer twice and link the March incident regression test.', dueOffset: 2 },
-  { index: '04', summary: 'Shopping App v2.0 release readiness', description: 'Coordinate release readiness, dependency checks, and operational sign-off for Shopping App v2.0.', dueOffset: 4 },
-  { index: '05', summary: 'Friday sale announcement', description: 'Publish the launch announcement only after the release gate and payment regression checks pass.', dueOffset: 5 },
+  { index: '01', summary: 'Payment API idempotency support', description: 'Implement idempotency keys for payment requests; this overdue blocker affects checkout and the launch.', dueOffset: -3 },
+  { index: '02', summary: 'Checkout payment integration test', description: 'Verify checkout uses the Payment API idempotency key and rejects duplicate submissions.', dueOffset: -1 },
+  { index: '03', summary: 'Add one-click payment', description: 'Add one-click payment to checkout. Confirm retries cannot charge a customer twice and link the March incident regression test.', dueOffset: 0 },
+  { index: '04', summary: 'Shopping App v2.0 release readiness', description: 'Coordinate release readiness, dependency checks, and operational sign-off for Shopping App v2.0.', dueOffset: 1 },
+  { index: '05', summary: 'Friday sale announcement', description: 'Publish the launch announcement only after the release gate and payment regression checks pass.', dueOffset: 2 },
   { index: '06', summary: 'Cart total rounding validation', description: 'Verify cart totals and currency rounding for the new checkout.', dueOffset: 0 },
   { index: '07', summary: 'Payment retry telemetry', description: 'Add monitoring for retry rates, duplicate requests, and payment failures.', dueOffset: 1 },
   { index: '08', summary: 'Customer receipt email update', description: 'Update receipts to reflect the new one-click checkout flow.', dueOffset: 2 },
@@ -117,7 +117,7 @@ async function findSeedIssues(projectKey) {
   return indexed;
 }
 
-async function ensureScenarioIssues(projectKey, versionId, existing) {
+async function ensureScenarioIssues(projectKey, versionId, existing, assigneeAccountId) {
   const byIndex = new Map();
   for (const item of scenarioIssues) {
     const found = existing.get(item.index);
@@ -137,6 +137,7 @@ async function ensureScenarioIssues(projectKey, versionId, existing) {
           labels: [`${scenarioLabel}-${item.index}`],
           fixVersions: [{ id: versionId }],
           duedate: dueDate(item.dueOffset),
+          ...(assigneeAccountId ? { assignee: { accountId: assigneeAccountId } } : {}),
         },
       }),
     });
@@ -157,8 +158,8 @@ async function ensureScenarioLinks(byIndex) {
       method: 'POST',
       body: JSON.stringify({
         type: { name: 'Blocks' },
-        outwardIssue: { key: from.key },
-        inwardIssue: { key: to.key },
+        inwardIssue: { key: from.key },
+        outwardIssue: { key: to.key },
       }),
     });
   }
@@ -211,7 +212,7 @@ async function ensureScenarioPages(space, siteUrl, byIndex) {
   return created;
 }
 
-export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl }) {
+export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl, accountId = '' }) {
   const project = typeof projectKey === 'string' ? projectKey.trim().toUpperCase() : '';
   // Personal space keys ("~7120...") are case-sensitive: never change their case.
   const space = normalizeSpaceKey(spaceKey);
@@ -224,13 +225,14 @@ export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl }) {
   const resolvedSpace = await resolveSpace(space);
   const versionId = await getOrCreateVersion(project);
   const existing = await findSeedIssues(project);
-  const byIndex = await ensureScenarioIssues(project, versionId, existing);
+  const byIndex = await ensureScenarioIssues(project, versionId, existing, accountId || null);
   await ensureScenarioLinks(byIndex);
   const createdPages = await ensureScenarioPages(resolvedSpace, siteUrl, byIndex);
   const createdIssues = scenarioIssues.filter((item) => !existing.has(item.index)).length;
   return {
     contract: 'JudgeScenarioSeed/v1',
     projectKey: project,
+    versionId: String(versionId),
     fixVersion: 'Shopping App v2.0',
     createdIssues,
     existingIssues: scenarioIssues.length - createdIssues,

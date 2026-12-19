@@ -3,6 +3,8 @@ import {
   scanGhostHistory as scanSharedGhostHistory,
   saveMitigation as saveSharedMitigation,
 } from '@codegeist/ghost-core';
+import { loadBlastRadius } from '../blast-radius/forge-adapter';
+import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import { enrichGhostFindings } from '../teamwork-graph.mjs';
 
 function quoteJql(value) {
@@ -43,25 +45,61 @@ function findingOrder(left, right) {
     || String(left.id).localeCompare(String(right.id));
 }
 
+async function computeTicketBlastImpact(issueKey, projectKey, siteUrl) {
+  if (!issueKey || !projectKey) return null;
+  try {
+    const graph = await loadBlastRadius({ projectKey, versionId: '', siteUrl });
+    const blast = computeBlastRadius(graph);
+    const node = blast.items.find((item) => item.key.toUpperCase() === issueKey.toUpperCase());
+    if (!node) return null;
+    const affectsCount = node.downstreamCount || 0;
+    const impactTier = affectsCount >= 2 || (node.state === 'late' && affectsCount >= 1)
+      ? 'MAIN'
+      : affectsCount === 1
+        ? 'SUPPORTING'
+        : 'STANDALONE';
+    const priorityGuidance = impactTier === 'MAIN'
+      ? `Main / High-Impact Story — affects ${affectsCount} downstream ${affectsCount === 1 ? 'ticket' : 'tickets'}. Finish first to prevent cascading delays.`
+      : impactTier === 'SUPPORTING'
+        ? `Affects 1 downstream ticket (${node.downstream.join(', ')}). Watch dependencies closely.`
+        : '0 downstream dependencies — standard priority (does not block other stories).';
+    return {
+      affectsCount,
+      directBlocks: node.downstream || [],
+      blockedBy: node.upstream || [],
+      state: node.state,
+      daysLate: node.daysLate || 0,
+      impactTier,
+      priorityGuidance,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function scanGhostHistory(issueKey, siteUrl, options = {}) {
   const data = await scanSharedGhostHistory(issueKey, siteUrl, { ...options, api, route });
   const jiraFindings = data.findings.filter((finding) => finding.source === 'JIRA');
   const confluenceFindings = data.findings.filter((finding) => finding.source === 'CONFLUENCE');
-  const graph = await enrichGhostFindings({
-    jiraFindings,
-    confluenceFindings,
-    cloudId: options.cloudId || '',
-    siteUrl,
-    excludedIssueKeys: options.excludedIssueKeys,
-    currentIssueKey: issueKey,
-    lookupAssignees: lookupIssueAssignees,
-  });
+  const [graph, blastImpact] = await Promise.all([
+    enrichGhostFindings({
+      jiraFindings,
+      confluenceFindings,
+      cloudId: options.cloudId || '',
+      siteUrl,
+      excludedIssueKeys: options.excludedIssueKeys,
+      currentIssueKey: issueKey,
+      lookupAssignees: lookupIssueAssignees,
+    }),
+    options.includeBlastImpact ? computeTicketBlastImpact(issueKey, data.issue?.projectKey, siteUrl) : Promise.resolve(null),
+  ]);
   const findings = [...graph.confluenceFindings, ...graph.jiraFindings].sort(findingOrder);
   return {
     ...data,
     findings,
     findingsCount: findings.length,
     teamworkGraph: graph.status,
+    ...(blastImpact ? { blastImpact } : {}),
   };
 }
 

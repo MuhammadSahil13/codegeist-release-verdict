@@ -1,4 +1,5 @@
 import { countLabel } from '../text.mjs';
+import { buildScheduleCompressionPlan, rankStoriesByImpact } from '../blast-radius/graph.mjs';
 
 export function buildCourtroomCases(snapshot) {
   const releaseItems = snapshot.graph.nodes.filter((issue) => issue.inRelease);
@@ -39,9 +40,6 @@ export function buildCourtroomCases(snapshot) {
     shipCase.push('No high-risk historical matches were returned by the connected sources.');
   }
   const bufferedItems = snapshot.blast.findings.bufferedItems || [];
-  if (bufferedItems.length) {
-    shipCase.push(`${countLabel(bufferedItems.length, 'issue')} currently ${bufferedItems.length === 1 ? 'has' : 'have'} its dependency delay absorbed by available buffer.`);
-  }
 
   // Don't Ship case = negative evidence only.
   const dontShipCase = [];
@@ -56,6 +54,9 @@ export function buildCourtroomCases(snapshot) {
   }
   if (blockedItems.length) {
     dontShipCase.push(`${countLabel(blockedItems.length, 'issue')} ${blockedItems.length === 1 ? 'has' : 'have'} dependency impact or unresolved blocker dates.`);
+  }
+  if (bufferedItems.length) {
+    dontShipCase.push(`${countLabel(bufferedItems.length, 'issue')} ${bufferedItems.length === 1 ? 'has' : 'have'} a compressed working window due to upstream delays and will slip if not completed on time.`);
   }
   historical.filter((finding) => finding.severity === 'HIGH').slice(0, 5).forEach((finding) => {
     dontShipCase.push(`Historical risk: ${finding.title} (${finding.source}).`);
@@ -90,6 +91,15 @@ export function buildCourtroomCases(snapshot) {
     caveats.push(`Historical scan in progress: ${coverage.processed || coverage.scanned} of ${countLabel(coverage.requested, 'release issue')} checked so far.`);
   }
 
+  const actionPlan = buildReleaseRescuePlan(snapshot, {
+    releaseName: snapshot.graph.fixVersion || 'All project issues',
+    doneCount,
+    releaseCount: releaseItems.length,
+    riskLevel,
+    blockers,
+    highRiskCount,
+  });
+
   return {
     projectKey: snapshot.graph.projectKey,
     fixVersion: snapshot.graph.fixVersion || 'All project issues',
@@ -104,6 +114,63 @@ export function buildCourtroomCases(snapshot) {
     shipCase,
     dontShipCase,
     caveats,
+    actionPlan,
+  };
+}
+
+/**
+ * Builds an actionable release-rescue plan: root-cause delay tickets,
+ * story-by-story focus queue, optional Cut & Ship scope-cut recommendation,
+ * and a crisp one-line agent-drafted recommendation.
+ */
+export function buildReleaseRescuePlan(snapshot, summary = {}) {
+  const releaseName = summary.releaseName || snapshot?.graph?.fixVersion || 'this release';
+  const blockers = summary.blockers || snapshot?.blast?.findings?.activeBlockers || [];
+  const highRiskCount = summary.highRiskCount ?? 0;
+  const doneCount = summary.doneCount ?? 0;
+  const releaseCount = summary.releaseCount ?? 0;
+  const ranked = rankStoriesByImpact(snapshot?.blast);
+  const focusQueue = ranked.filter((item) => item.inRelease).slice(0, 8);
+  const compressionPlan = buildScheduleCompressionPlan(snapshot?.blast);
+
+  // Identify late/blocking release tickets that could be deferred to unblock the rest
+  const deferCandidates = blockers
+    .filter((b) => (snapshot?.graph?.nodes || []).some((n) => n.key === b.key && n.inRelease))
+    .slice(0, 3);
+  const deferKeys = deferCandidates.map((b) => b.key);
+  const remainingClean = Math.max(0, releaseCount - deferKeys.length);
+
+  let recommendedVerdict = 'Approve Release';
+  let oneLineRecommendation = `Recommendation: Approve ${releaseName} (${doneCount}/${releaseCount} done, no overdue blockers) — Is this acceptable?`;
+  let recommendedRationale = `No overdue blockers or unresolved high-risk historical warnings detected for ${releaseName}.`;
+
+  if (blockers.length > 0 || highRiskCount > 0) {
+    recommendedVerdict = 'Delay Release';
+    const causeText = blockers.length
+      ? `${blockers[0].key} is ${blockers[0].daysLate}d late`
+      : `${countLabel(highRiskCount, 'high-risk historical warning')}`;
+    const cutText = deferKeys.length
+      ? ` (or defer ${deferKeys.join(', ')} and ship ${remainingClean}/${releaseCount} cleanly)`
+      : '';
+    oneLineRecommendation = `Recommendation: Delay ${releaseName} — ${causeText}${cutText}. Is this acceptable?`;
+    recommendedRationale = `Delayed ${releaseName} due to ${causeText}${highRiskCount && blockers.length ? ` and ${countLabel(highRiskCount, 'high-risk historical finding')}` : ''}.`;
+  } else if (doneCount < releaseCount) {
+    recommendedVerdict = 'Ship with Conditions';
+    oneLineRecommendation = `Recommendation: Ship ${releaseName} with Conditions once the remaining ${releaseCount - doneCount} open tickets finish — Is this acceptable?`;
+    recommendedRationale = `${doneCount}/${releaseCount} release tickets are Done; monitor remaining open work before final release.`;
+  }
+
+  return {
+    rootCauseBlockers: blockers.slice(0, 5),
+    focusQueue,
+    deferKeys,
+    cutAndShipSuggestion: deferKeys.length
+      ? `If you remove ${deferKeys.join(', ')} from ${releaseName}, the remaining ${remainingClean} of ${releaseCount} tickets have no overdue root blocker. Shall we proceed?`
+      : null,
+    compressionPlan,
+    recommendedVerdict,
+    oneLineRecommendation,
+    recommendedRationale,
   };
 }
 

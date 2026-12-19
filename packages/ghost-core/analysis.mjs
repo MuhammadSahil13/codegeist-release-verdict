@@ -7,6 +7,10 @@ const STOP_WORDS = new Set([
   'such', 'than', 'then', 'them', 'they', 'their', 'there', 'these', 'those',
   'add', 'update', 'create', 'make', 'fix', 'new', 'use', 'using', 'work',
   'task', 'story', 'ticket', 'issue', 'feature', 'page', 'app', 'user', 'users',
+  'confirm', 'verify', 'check', 'ensure', 'review', 'prepare', 'document',
+  'validate', 'coordinate', 'implement', 'complete', 'follow', 'steps',
+  'details', 'notes', 'status', 'report', 'list', 'only', 'same', 'other',
+  'one', 'two', 'three', 'new', 'old', 'all', 'any', 'can', 'how',
 ]);
 
 const RISK_TERMS = [
