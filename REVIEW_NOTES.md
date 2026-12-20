@@ -1,6 +1,5 @@
 # Release Verdict — Feature Review Notes
 
-> **Status:** Draft review notes (no partner-owned code changed yet).  
 > **Scope:** Reviewing **Use Case #1 — Butterfly Effect (Blast Radius)** before moving to the next use case.
 
 ---
@@ -8,7 +7,7 @@
 ## 1. Butterfly Effect (Blast Radius) — Review Feedback
 
 ### A. Slack Absorption (`buffered` state) vs. Real Schedule Pressure
-- **Current behavior** ([graph.mjs](file:///c:/Users/HP/Desktop/codegeist/release-verdict/src/blast-radius/graph.mjs)):
+- **Current behavior** ([graph.mjs](release-verdict/src/blast-radius/graph.mjs)):
   - When `afterBlockers <= dueDate`, the downstream ticket is labeled `'buffered'` (*"N days of delay absorbed"*) and treated as not delayed.
 - **Issue raised in review:**
   - If an upstream ticket is late by 2 days, the downstream ticket does **not** magically escape impact—its working window just shrank by 2 days. Calling it simply "absorbed / buffered" hides real execution risk.
@@ -30,7 +29,7 @@
 ---
 
 ### C. Surfacing Impact & Dependency-Based Priority Inside the Jira Ticket Modal
-- **Current behavior** ([manifest.yml](file:///c:/Users/HP/Desktop/codegeist/release-verdict/manifest.yml)):
+- **Current behavior** ([manifest.yml](release-verdict/manifest.yml)):
   - **No** — Butterfly Effect is currently shown **only on the Jira Project Page** (`More → Release Verdict → Blast Radius`). Inside a Jira ticket modal, only **Ghost Check** (`jira:issuePanel`) is shown (and requires clicking the hexagon Apps icon).
 - **Proposed change:**
   1. **Show automatically on opening a ticket** (e.g., via `jira:issueContext` in the ticket sidebar, or a compact impact banner in the ticket view) so developers immediately see blast radius without extra clicks.
@@ -95,7 +94,7 @@
 
 ### A. Integrate Rovo Agent for Actionable Release Rescue & Scope-Cut Suggestions
 - **Current behavior:**
-  - Courtroom builds static Ship / Don't Ship bullet lists using deterministic JS rules ([logic.mjs](file:///c:/Users/HP/Desktop/codegeist/release-verdict/src/courtroom/logic.mjs)), with no Rovo Agent reasoning—and currently lists `bufferedItems` under the "Ship" case.
+  - Courtroom builds static Ship / Don't Ship bullet lists using deterministic JS rules ([logic.mjs](release-verdict/src/courtroom/logic.mjs)), with no Rovo Agent reasoning—and currently lists `bufferedItems` under the "Ship" case.
 - **Proposed change:**
   1. **Integrate Rovo Agent into Courtroom** so it produces a clear, actionable release-manager action plan:
      - **Root-cause delay diagnosis:** Explicitly highlight *what went late* and *which exact tickets caused the delay*.

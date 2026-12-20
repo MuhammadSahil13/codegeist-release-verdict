@@ -5,16 +5,8 @@ modules:
       resolver:
         function: resolver
       render: native
-      title: Past Risk Check
+      title: 'Release Verdict: Past Risk Check'
       label: Past Risk Check
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
-  jira:issuePanel:
-    - key: ghost-issue-panel
-      resource: main
-      resolver:
-        function: resolver
-      render: native
-      title: Release Verdict — Past Risk Check
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   jira:projectPage:
     - key: release-verdict-project-page

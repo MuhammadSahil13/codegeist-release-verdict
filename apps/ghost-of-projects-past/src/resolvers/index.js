@@ -19,6 +19,7 @@ resolver.define('saveMitigation', async ({ context, payload }) => {
   try {
     const mitigation = await saveMitigation(issueKey, {
       acknowledged: payload?.acknowledged,
+      ignored: payload?.ignored,
       note: payload?.note,
     });
     return { mitigation };

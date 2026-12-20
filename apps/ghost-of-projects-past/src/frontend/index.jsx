@@ -20,14 +20,11 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import {
   GHOST_LABELS,
-  ghostBanner,
   ghostMatchCount,
   ghostRiskAppearance,
   ghostSourceLabel,
-  ghostUnknownReason,
   relatedWorkLabel,
 } from '@codegeist/ghost-core/labels';
-import { countLabel } from '@codegeist/ghost-core/text';
 
 const cardStyle = xcss({
   backgroundColor: 'elevation.surface.sunken',
@@ -46,6 +43,13 @@ const sourceAppearance = (source) => {
   return 'default';
 };
 
+const isDuplicateTitleSnippet = (title, snippet) => {
+  const clean = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const t = clean(title);
+  const sn = clean(snippet);
+  return !sn || sn === t || t.endsWith(sn);
+};
+
 const App = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -53,20 +57,22 @@ const App = () => {
 
   const [mitigationNote, setMitigationNote] = useState('');
   const [savingMitigation, setSavingMitigation] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   const loadGhost = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setSaveError(false);
     try {
       const res = await invoke('getIssueHistory');
-      if (res?.error) {
-        setError(res.error);
+      if (!res?.issue || res.error) {
+        setError(true);
       } else {
         setData(res);
         setMitigationNote(res?.mitigation?.note || '');
       }
-    } catch (err) {
-      setError(err?.message || 'Failed to run Ghost analysis.');
+    } catch {
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -76,20 +82,22 @@ const App = () => {
     loadGhost();
   }, [loadGhost]);
 
-  const handleSaveMitigation = async (acknowledged) => {
+  const handleSaveMitigation = async (acknowledged, ignored = false) => {
     setSavingMitigation(true);
+    setSaveError(false);
     try {
       const res = await invoke('saveMitigation', {
         acknowledged,
+        ignored,
         note: mitigationNote,
       });
-      if (res?.error) {
-        setError(res.error);
+      if (!res?.mitigation || res.error) {
+        setSaveError(true);
       } else {
         setData((prev) => (prev ? { ...prev, mitigation: res.mitigation } : prev));
       }
-    } catch (err) {
-      setError(err?.message || 'Failed to save mitigation.');
+    } catch {
+      setSaveError(true);
     } finally {
       setSavingMitigation(false);
     }
@@ -101,7 +109,7 @@ const App = () => {
     return (
       <Inline space="space.100" alignBlock="center">
         <Spinner size="small" />
-        <Text>{GHOST_LABELS.loading}</Text>
+        <Text>Checking this ticket against past Jira issues and Confluence pages…</Text>
       </Inline>
     );
   }
@@ -109,8 +117,8 @@ const App = () => {
   if (error) {
     return (
       <Stack space="space.100">
-        <SectionMessage appearance="error" title={GHOST_LABELS.scanFailedTitle}>
-          <Text>{error}</Text>
+        <SectionMessage appearance="error" title="Could not check past risks">
+          <Text>No result yet. Try again. If it keeps failing, ask your Jira admin to check your access.</Text>
         </SectionMessage>
         <Button onClick={loadGhost}>{GHOST_LABELS.retry}</Button>
       </Stack>
@@ -119,75 +127,62 @@ const App = () => {
 
   const {
     issue,
-    keywords,
     riskLevel,
-    headline,
     findings,
     jiraStatus,
     confluenceStatus,
-    teamworkGraph,
     mitigation,
   } = data;
   const isMitigated = Boolean(mitigation?.acknowledged);
-  // The same count is used in the headline, the heading, and the dashboard.
+  const isIgnored = Boolean(mitigation?.ignored) && !isMitigated;
   const matchCount = ghostMatchCount(data);
-  const banner = ghostBanner({ riskLevel, acknowledged: isMitigated });
+  const missingSources = [
+    jiraStatus !== 'ok' ? 'Jira' : null,
+    confluenceStatus !== 'ok' ? 'Confluence' : null,
+  ].filter(Boolean);
+  const hasKnownRisk = riskLevel === 'HIGH' || riskLevel === 'MEDIUM';
+  const complete = missingSources.length === 0 && riskLevel === 'LOW';
+  // Missing sources must never turn an incomplete search into a green result.
+  const summary = hasKnownRisk
+    ? {
+      appearance: riskLevel === 'HIGH' ? 'error' : 'warning',
+      title: riskLevel === 'HIGH' ? 'High risk: review before shipping' : 'Some risk: review before shipping',
+      why: 'A similar issue happened before. The same problem could affect this ticket.',
+      next: 'Open the evidence below, check whether the problem can happen again, and record what you did.',
+    }
+    : complete
+      ? {
+        appearance: 'confirmation',
+        title: 'Low risk: no warning found',
+        why: 'The history we checked did not flag a past problem for this ticket.',
+        next: 'Continue with your usual checks. This is not a guarantee that the change is safe.',
+      }
+      : {
+        appearance: 'information',
+        title: 'Risk not known yet',
+        why: 'The check did not have enough history to rule out a past problem.',
+        next: 'Check the available evidence and retry before relying on this result.',
+      };
 
   return (
     <Stack space="space.200">
-      {/* Header Row */}
-      <Inline space="space.100" alignBlock="center" spread="space-between">
-        <Inline space="space.100" alignBlock="center">
-          <Heading size="small">{GHOST_LABELS.title}</Heading>
-          {riskLevel === 'UNKNOWN' && !isMitigated ? (
-            <Tooltip content={ghostUnknownReason({ jiraStatus, confluenceStatus })}>
-              <Lozenge appearance={riskAppearance(riskLevel)}>{`${riskLevel} HISTORICAL RISK`}</Lozenge>
-            </Tooltip>
-          ) : (
-            <Lozenge appearance={isMitigated ? 'success' : riskAppearance(riskLevel)}>
-              {isMitigated ? GHOST_LABELS.mitigatedBadge : `${riskLevel} HISTORICAL RISK`}
-            </Lozenge>
-          )}
-        </Inline>
-        <Button appearance="subtle" onClick={loadGhost}>
-          {GHOST_LABELS.rescan}
-        </Button>
+      <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
+        <Heading size="small">{GHOST_LABELS.title}</Heading>
+        <Button appearance="subtle" onClick={loadGhost}>Check again</Button>
       </Inline>
-
-      {/* Primary Warning / All-Clear Banner */}
-      <SectionMessage appearance={banner.appearance} title={banner.title}>
-        <Text>{headline}</Text>
-        <Text>{GHOST_LABELS.evidenceDisclaimer}</Text>
-        {isMitigated && mitigation?.note ? (
+      <SectionMessage appearance={summary.appearance} title={summary.title}>
+        <Text>{summary.why}</Text>
+        <Text>Next: {summary.next}</Text>
+        {missingSources.length ? (
+          <Text>Could not check all {missingSources.join(' and ')} history. Ask your Jira admin to check access if this keeps happening.</Text>
+        ) : null}
+        {isMitigated || isIgnored ? (
+          <Text>{isMitigated ? 'You marked this warning addressed.' : 'You chose to ignore this warning.'}</Text>
+        ) : null}
+        {(isMitigated || isIgnored) && mitigation?.note ? (
           <Text>{GHOST_LABELS.mitigationNoteLine(mitigation.note)}</Text>
         ) : null}
       </SectionMessage>
-      {/* Graph enrichment is extra context, not evidence: one quiet line, never a warning banner. */}
-      {teamworkGraph ? (
-        <Text color="color.text.subtle">
-          {teamworkGraph.status === 'ready'
-            ? `Teamwork Graph: ${countLabel(teamworkGraph.sourceCount, 'related source')} loaded.`
-            : `Teamwork Graph related work unavailable${teamworkGraph.reason ? ` (${teamworkGraph.reason.replace(/\.$/, '')})` : ''}. Jira and Confluence evidence above is unaffected.`}
-        </Text>
-      ) : null}
-
-      {/* Confluence status hint if user hasn't consented Confluence yet */}
-      {confluenceStatus !== 'ok' ? (
-        <SectionMessage appearance="information" title="Confluence history not connected yet">
-          <Text>
-            Confluence search returned ({confluenceStatus}). Check Confluence access and retry
-            before treating a low-risk result as complete.
-          </Text>
-        </SectionMessage>
-      ) : null}
-      {jiraStatus !== 'ok' ? (
-        <SectionMessage appearance="information" title="Jira history scan is incomplete">
-          <Text>
-            Jira historical search returned ({jiraStatus}). Review available Confluence findings
-            and retry before treating a low-risk result as complete.
-          </Text>
-        </SectionMessage>
-      ) : null}
 
       {/* Historical Findings List */}
       {findings.length > 0 ? (
@@ -210,9 +205,17 @@ const App = () => {
                   </Inline>
                 </Inline>
 
-                <Tooltip content={item.fullSnippet || item.snippet}>
-                  <Text>{item.snippet}</Text>
-                </Tooltip>
+                {!isDuplicateTitleSnippet(item.title, item.snippet) ? (
+                  <Tooltip content={item.fullSnippet || item.snippet}>
+                    <Text>{item.snippet}</Text>
+                  </Tooltip>
+                ) : null}
+                {item.contactName ? (
+                  <Text>Contact to ask: {item.contactName}{item.contactRole ? ` (${item.contactRole})` : ''}</Text>
+                ) : null}
+                {item.teamworkGraph?.contributors?.length ? (
+                  <Text>Contact / Contributors: {item.teamworkGraph.contributors.join(', ')}</Text>
+                ) : null}
                 {item.teamworkGraph?.relatedJiraWorkItems?.map((workItem) => (
                   workItem.url
                     ? (
@@ -227,9 +230,6 @@ const App = () => {
                     ? <Link key={`${item.id}-${page.title}`} href={page.url} openNewTab>Linked Confluence page: {page.title}</Link>
                     : <Text key={`${item.id}-${page.title}`}>Linked Confluence page: {page.title}</Text>
                 ))}
-                {item.teamworkGraph?.contributors?.length ? (
-                  <Text>Contributors: {item.teamworkGraph.contributors.join(', ')}</Text>
-                ) : null}
 
                 <Inline space="space.050" alignBlock="center" shouldWrap>
                   {item.matchedRisks.slice(0, 4).map((risk) => (
@@ -254,25 +254,35 @@ const App = () => {
         <Box xcss={cardStyle}>
           <Stack space="space.100">
             <Heading size="xsmall">{GHOST_LABELS.mitigationHeading}</Heading>
+            {saveError ? <Text>Could not save the note. Your scan is still available. Try saving again.</Text> : null}
             <Textfield
               name="mitigationNote"
               placeholder={GHOST_LABELS.mitigationPlaceholder}
               value={mitigationNote}
               onChange={(e) => setMitigationNote(e.target.value)}
             />
-            <Inline space="space.100">
+            <Inline space="space.100" shouldWrap>
               <Button
                 appearance="primary"
                 isLoading={savingMitigation}
-                onClick={() => handleSaveMitigation(true)}
+                onClick={() => handleSaveMitigation(true, false)}
               >
                 {isMitigated ? GHOST_LABELS.mitigationUpdate : GHOST_LABELS.mitigationSave}
               </Button>
-              {isMitigated ? (
+              {!isIgnored ? (
                 <Button
                   appearance="subtle"
                   isDisabled={savingMitigation}
-                  onClick={() => handleSaveMitigation(false)}
+                  onClick={() => handleSaveMitigation(false, true)}
+                >
+                  Ignore Warning
+                </Button>
+              ) : null}
+              {isMitigated || isIgnored ? (
+                <Button
+                  appearance="subtle"
+                  isDisabled={savingMitigation}
+                  onClick={() => handleSaveMitigation(false, false)}
                 >
                   {GHOST_LABELS.mitigationReopen}
                 </Button>
@@ -285,9 +295,7 @@ const App = () => {
       {/* Compact Ticket Context Footer */}
       <Inline space="space.150" alignBlock="center">
         <Text>Status: {issue.status}</Text>
-        <Text>Fix Version: {issue.fixVersions.join(', ') || 'None'}</Text>
-        <Text>Linked: {issue.linkedIssuesCount}</Text>
-        <Text>Keywords: {keywords.slice(0, 5).join(', ') || 'None'}</Text>
+        <Text>Release: {issue.fixVersions.join(', ') || 'None assigned'}</Text>
       </Inline>
     </Stack>
   );

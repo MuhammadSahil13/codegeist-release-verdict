@@ -216,7 +216,7 @@ test('P4: truncation is on a word boundary with an ellipsis, and full text is ke
 
 // ---------- Problem 1: one Ghost panel contract ----------
 
-test('P1: both Ghost panels render from the same shared labels and contract', () => {
+test('P1: both Ghost panels render from the same shared labels and layout', () => {
   const integrated = readFileSync(new URL('../src/frontend/index.jsx', import.meta.url), 'utf8');
   const standalone = readFileSync(new URL('../../apps/ghost-of-projects-past/src/frontend/index.jsx', import.meta.url), 'utf8');
   for (const source of [integrated, standalone]) {
@@ -224,5 +224,22 @@ test('P1: both Ghost panels render from the same shared labels and contract', ()
     assert.match(source, /GHOST_LABELS\.mitigationHeading/);
     assert.doesNotMatch(source, /Record mitigation|Mark Risk Addressed|Historical evidence \(/);
   }
+  const normalize = (source) => source
+    .replace(/\r\n/g, '\n')
+    .replace(/^\/\/ Standalone Ghost panel[\s\S]*?step\.\n/, '')
+    .replace("from '../text.mjs'", "from '@codegeist/ghost-core/text'")
+    .replace("invoke('getGhostAnalysis')", "invoke('getIssueHistory')");
+  assert.equal(normalize(standalone), normalize(integrated));
   assert.match(integrated, /Ignore Warning/);
+});
+
+test('P1: the integrated app exposes one ticket result, with plain-language states', () => {
+  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/frontend/index.jsx', import.meta.url), 'utf8');
+  assert.equal((manifest.match(/^  jira:issueContext:/gm) || []).length, 1);
+  assert.doesNotMatch(manifest, /^  jira:issuePanel:/m);
+  assert.match(panel, /High risk: review before shipping/);
+  assert.match(panel, /Risk not known yet/);
+  assert.ok(panel.indexOf('Next: {summary.next}') < panel.indexOf('GHOST_LABELS.evidenceHeading'));
+  assert.doesNotMatch(panel, /setError\(res\.error\)|setError\(err\??\./);
 });

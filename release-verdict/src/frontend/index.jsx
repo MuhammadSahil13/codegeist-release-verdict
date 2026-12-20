@@ -17,13 +17,10 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import {
   GHOST_LABELS,
-  ghostBanner,
   ghostMatchCount,
   ghostRiskAppearance,
   ghostSourceLabel,
-  ghostUnknownReason,
   relatedWorkLabel,
-  sourceActionQuestion,
 } from '@codegeist/ghost-core/labels';
 
 const cardStyle = xcss({
@@ -57,20 +54,22 @@ const App = () => {
 
   const [mitigationNote, setMitigationNote] = useState('');
   const [savingMitigation, setSavingMitigation] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   const loadGhost = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setSaveError(false);
     try {
       const res = await invoke('getGhostAnalysis');
-      if (res?.error) {
-        setError(res.error);
+      if (!res?.issue || res.error) {
+        setError(true);
       } else {
         setData(res);
         setMitigationNote(res?.mitigation?.note || '');
       }
-    } catch (err) {
-      setError(err?.message || 'Failed to run Ghost analysis.');
+    } catch {
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -82,19 +81,20 @@ const App = () => {
 
   const handleSaveMitigation = async (acknowledged, ignored = false) => {
     setSavingMitigation(true);
+    setSaveError(false);
     try {
       const res = await invoke('saveMitigation', {
         acknowledged,
         ignored,
         note: mitigationNote,
       });
-      if (res?.error) {
-        setError(res.error);
+      if (!res?.mitigation || res.error) {
+        setSaveError(true);
       } else {
         setData((prev) => (prev ? { ...prev, mitigation: res.mitigation } : prev));
       }
-    } catch (err) {
-      setError(err?.message || 'Failed to save mitigation.');
+    } catch {
+      setSaveError(true);
     } finally {
       setSavingMitigation(false);
     }
@@ -106,7 +106,7 @@ const App = () => {
     return (
       <Inline space="space.100" alignBlock="center">
         <Spinner size="small" />
-        <Text>{GHOST_LABELS.loading}</Text>
+        <Text>Checking this ticket against past Jira issues and Confluence pages…</Text>
       </Inline>
     );
   }
@@ -114,8 +114,8 @@ const App = () => {
   if (error) {
     return (
       <Stack space="space.100">
-        <SectionMessage appearance="error" title={GHOST_LABELS.scanFailedTitle}>
-          <Text>{error}</Text>
+        <SectionMessage appearance="error" title="Could not check past risks">
+          <Text>No result yet. Try again. If it keeps failing, ask your Jira admin to check your access.</Text>
         </SectionMessage>
         <Button onClick={loadGhost}>{GHOST_LABELS.retry}</Button>
       </Stack>
@@ -124,9 +124,7 @@ const App = () => {
 
   const {
     issue,
-    keywords,
     riskLevel,
-    headline,
     findings,
     jiraStatus,
     confluenceStatus,
@@ -134,70 +132,54 @@ const App = () => {
   } = data;
   const isMitigated = Boolean(mitigation?.acknowledged);
   const isIgnored = Boolean(mitigation?.ignored) && !isMitigated;
-  // The same count is used in the headline, the heading, and the dashboard.
   const matchCount = ghostMatchCount(data);
-  const banner = ghostBanner({ riskLevel, acknowledged: isMitigated || isIgnored });
-  const goNoGo = isMitigated || isIgnored
-    ? { label: 'GO AHEAD', appearance: 'success' }
-    : riskLevel === 'HIGH'
-      ? { label: 'HOLD — RESOLVE FIRST', appearance: 'removed' }
-      : riskLevel === 'MEDIUM'
-        ? { label: 'REVIEW BEFORE SHIPPING', appearance: 'moved' }
-        : riskLevel === 'LOW'
-          ? { label: 'GO AHEAD', appearance: 'success' }
-          : { label: 'CHECK SOURCES', appearance: 'default' };
+  const missingSources = [
+    jiraStatus !== 'ok' ? 'Jira' : null,
+    confluenceStatus !== 'ok' ? 'Confluence' : null,
+  ].filter(Boolean);
+  const hasKnownRisk = riskLevel === 'HIGH' || riskLevel === 'MEDIUM';
+  const complete = missingSources.length === 0 && riskLevel === 'LOW';
+  // Missing sources must never turn an incomplete search into a green result.
+  const summary = hasKnownRisk
+    ? {
+      appearance: riskLevel === 'HIGH' ? 'error' : 'warning',
+      title: riskLevel === 'HIGH' ? 'High risk: review before shipping' : 'Some risk: review before shipping',
+      why: 'A similar issue happened before. The same problem could affect this ticket.',
+      next: 'Open the evidence below, check whether the problem can happen again, and record what you did.',
+    }
+    : complete
+      ? {
+        appearance: 'confirmation',
+        title: 'Low risk: no warning found',
+        why: 'The history we checked did not flag a past problem for this ticket.',
+        next: 'Continue with your usual checks. This is not a guarantee that the change is safe.',
+      }
+      : {
+        appearance: 'information',
+        title: 'Risk not known yet',
+        why: 'The check did not have enough history to rule out a past problem.',
+        next: 'Check the available evidence and retry before relying on this result.',
+      };
 
   return (
     <Stack space="space.200">
-      {/* Header Row */}
       <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          <Heading size="small">{GHOST_LABELS.title}</Heading>
-          <Lozenge appearance={goNoGo.appearance}>{goNoGo.label}</Lozenge>
-          {riskLevel === 'UNKNOWN' && !isMitigated && !isIgnored ? (
-            <Tooltip content={ghostUnknownReason({ jiraStatus, confluenceStatus })}>
-              <Lozenge appearance={riskAppearance(riskLevel)}>{`${riskLevel} HISTORICAL RISK`}</Lozenge>
-            </Tooltip>
-          ) : (
-            <Lozenge appearance={isMitigated ? 'success' : isIgnored ? 'default' : riskAppearance(riskLevel)}>
-              {isMitigated ? GHOST_LABELS.mitigatedBadge : isIgnored ? 'IGNORED BY DEVELOPER' : `${riskLevel} HISTORICAL RISK`}
-            </Lozenge>
-          )}
-        </Inline>
-        <Button appearance="subtle" onClick={loadGhost}>
-          {GHOST_LABELS.rescan}
-        </Button>
+        <Heading size="small">{GHOST_LABELS.title}</Heading>
+        <Button appearance="subtle" onClick={loadGhost}>Check again</Button>
       </Inline>
-
-      <Text color="color.text.subtle">{GHOST_LABELS.explainer}</Text>
-
-      {/* Primary Warning / All-Clear Banner */}
-      <SectionMessage
-        appearance={banner.appearance}
-        title={isIgnored ? 'Warning ignored by developer' : banner.title}
-      >
-        <Text>{headline}</Text>
+      <SectionMessage appearance={summary.appearance} title={summary.title}>
+        <Text>{summary.why}</Text>
+        <Text>Next: {summary.next}</Text>
+        {missingSources.length ? (
+          <Text>Could not check all {missingSources.join(' and ')} history. Ask your Jira admin to check access if this keeps happening.</Text>
+        ) : null}
+        {isMitigated || isIgnored ? (
+          <Text>{isMitigated ? 'You marked this warning addressed.' : 'You chose to ignore this warning.'}</Text>
+        ) : null}
         {(isMitigated || isIgnored) && mitigation?.note ? (
           <Text>{GHOST_LABELS.mitigationNoteLine(mitigation.note)}</Text>
         ) : null}
       </SectionMessage>
-      {/* Confluence status hint if user hasn't consented Confluence yet */}
-      {confluenceStatus !== 'ok' ? (
-        <SectionMessage appearance="information" title="Confluence history not connected yet">
-          <Text>
-            Confluence search returned ({confluenceStatus}). Check Confluence access and retry
-            before treating a low-risk result as complete.
-          </Text>
-        </SectionMessage>
-      ) : null}
-      {jiraStatus !== 'ok' ? (
-        <SectionMessage appearance="information" title="Jira history scan is incomplete">
-          <Text>
-            Jira historical search returned ({jiraStatus}). Review available Confluence findings
-            and retry before treating a low-risk result as complete.
-          </Text>
-        </SectionMessage>
-      ) : null}
 
       {/* Historical Findings List */}
       {findings.length > 0 ? (
@@ -219,8 +201,6 @@ const App = () => {
                     </Lozenge>
                   </Inline>
                 </Inline>
-
-                <Text>{sourceActionQuestion(item.source)}</Text>
 
                 {!isDuplicateTitleSnippet(item.title, item.snippet) ? (
                   <Tooltip content={item.fullSnippet || item.snippet}>
@@ -271,6 +251,7 @@ const App = () => {
         <Box xcss={cardStyle}>
           <Stack space="space.100">
             <Heading size="xsmall">{GHOST_LABELS.mitigationHeading}</Heading>
+            {saveError ? <Text>Could not save the note. Your scan is still available. Try saving again.</Text> : null}
             <Textfield
               name="mitigationNote"
               placeholder={GHOST_LABELS.mitigationPlaceholder}
@@ -311,9 +292,7 @@ const App = () => {
       {/* Compact Ticket Context Footer */}
       <Inline space="space.150" alignBlock="center">
         <Text>Status: {issue.status}</Text>
-        <Text>Fix Version: {issue.fixVersions.join(', ') || 'None'}</Text>
-        <Text>Linked: {issue.linkedIssuesCount}</Text>
-        <Text>Keywords: {keywords.slice(0, 5).join(', ') || 'None'}</Text>
+        <Text>Release: {issue.fixVersions.join(', ') || 'None assigned'}</Text>
       </Inline>
     </Stack>
   );
