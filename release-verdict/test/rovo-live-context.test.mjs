@@ -39,6 +39,7 @@ test('Rovo risk summary preserves retrieved Jira issues on missing or timed-out 
     'const historyCoverage = (scan, count) => ({scannedCount:scan.scannedCount, requestedCount:count, complete:false});',
     'const scanAgentHistory = (keys, scan) => scan(keys);',
     'const projectedShipDate = () => null;',
+    'const blastImpactSummary = () => "0 projected-delay impacted issues; 0 buffer-absorbed issues; chain affects 0 downstream tickets.";',
     'const collectReleaseHistoricalRisk = async () => { throw new Error("history unavailable"); };',
     'const getSavedReleaseVerdict = async () => { throw new Error("verdict unavailable"); };',
     'const historicalFindingsForCourtroom = history => history;',

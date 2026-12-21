@@ -93,6 +93,7 @@ test('MCP story service rejects no-op and failed Jira writes and reports any com
     '../dashboard/service': stub('getSavedReleaseVerdict'),
     '../courtroom/service': stub('listCourtroomVersions', 'loadCourtroomSnapshot'),
     '../blast-radius/graph.mjs': new URL('../src/blast-radius/graph.mjs', import.meta.url).href,
+    '../dashboard/presentation.mjs': new URL('../src/dashboard/presentation.mjs', import.meta.url).href,
   });
   const mock = await import(fake);
   const input = { confirmed: true, issueKey: 'APP-4' };
@@ -116,13 +117,19 @@ test('MCP story service rejects no-op and failed Jira writes and reports any com
 });
 
 
-test('Agent prompts keep the Advisor tab and request a read-only first turn', () => {
+test('Advisor opens Rovo without sending a prompt or the optional draft', () => {
   const manifest = read('../manifest.yml');
   const ui = read('../src/frontend/advisor.jsx');
   assert.match(ui, /agentName = 'Release Verdict Agent'/);
   assert.match(ui, /agentKey = 'release-verdict-advisor'/);
-  assert.match(ui, /Use all project issues; do not choose a fix version/);
-  assert.match(ui, /Start with a read-only inspection/);
+  const openStart = ui.indexOf('const open = async');
+  const open = ui.slice(openStart, ui.indexOf('if (!visible)', openStart));
+  assert.match(open, /await rovo\.open\(\{\s*type: 'forge', agentName, agentKey,\s*\}\);/);
+  assert.doesNotMatch(open, /\bprompt\s*:/);
+  assert.doesNotMatch(open, /\bquestion\b/);
+  assert.match(ui, /Open Rovo Chat \(no prompt sent\)/);
+  assert.match(ui, /Opening Rovo does not send this draft/);
+  assert.match(ui, /Review the draft, then type or paste the question into Rovo Chat yourself/);
   for (const name of ['get-release-context', 'get-release-risk-summary', 'get-blast-radius',
     'get-past-risk', 'get-courtroom-evidence', 'get-priority-sprint-stories', 'match-active-story', 'propose-release-rescue']) {
     assert.match(manifest.split('conversationStarters:')[0], new RegExp(name));
@@ -151,6 +158,7 @@ test('Agent rescue and MCP priority keep the same all-issue release scope', asyn
     '../dashboard/service': moduleUrl('export const getSavedReleaseVerdict=async()=>({status:"missing"});'),
     '../courtroom/service': courtroom,
     '../blast-radius/graph.mjs': moduleUrl('export const rankStoriesByImpact=()=>[];'),
+    '../dashboard/presentation.mjs': new URL('../src/dashboard/presentation.mjs', import.meta.url).href,
   });
   assert.equal((await advisor.proposeReleaseRescueAction({ projectKey: 'KAN' })).versionId, '');
   const projectPlan = await advisor.proposeReleaseRescueAction({ projectKey: 'KAN' });

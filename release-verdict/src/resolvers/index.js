@@ -13,6 +13,7 @@ import {
   listCourtroomSpaces,
   listCourtroomVersions,
   loadCourtroomSnapshot,
+  previewCourtroomVerdict,
   saveCourtroomVerdict,
 } from '../courtroom/service';
 import { previewShoppingScenario, seedShoppingScenario } from '../seeder/service';
@@ -134,6 +135,19 @@ resolver.define('loadCourtroomSnapshot', async ({ context, payload }) => {
     });
   } catch (error) {
     return { error: error?.message || 'Could not load release evidence.' };
+  }
+});
+
+resolver.define('previewCourtroomVerdict', async ({ context, payload }) => {
+  try {
+    return await previewCourtroomVerdict({
+      ...payload,
+      projectKey: payload?.projectKey || context?.extension?.project?.key,
+      siteUrl: context?.siteUrl || '',
+      cloudId: context?.cloudId || '',
+    });
+  } catch (error) {
+    return { error: error?.message || 'Could not build a live verdict preview.' };
   }
 });
 

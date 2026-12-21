@@ -62,9 +62,9 @@ async function computeTicketBlastImpact(issueKey, projectKey, siteUrl) {
         ? 'SUPPORTING'
         : 'STANDALONE';
     const priorityGuidance = impactTier === 'MAIN'
-      ? `Main / High-Impact Story — affects ${affectsCount} downstream ${affectsCount === 1 ? 'ticket' : 'tickets'}. Finish first to prevent cascading delays.`
+      ? `Main / High-Impact Story — chain reaches ${affectsCount} downstream ${affectsCount === 1 ? 'ticket' : 'tickets'}. Finish first to prevent cascading delays.`
       : impactTier === 'SUPPORTING'
-        ? `Affects 1 downstream ticket (${node.downstream.join(', ')}). Watch dependencies closely.`
+        ? `Chain reaches 1 downstream ticket (${node.downstream.join(', ')}). Watch dependencies closely.`
         : '0 downstream dependencies — standard priority (does not block other stories).';
     return {
       affectsCount,

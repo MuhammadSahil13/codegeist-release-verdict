@@ -9,7 +9,7 @@ test('only verified verdict links update shared saved state', () => {
   assert.equal(verifiedVerdictState({ verified: true }), null);
   assert.equal(verifiedVerdictState({ ...page, verified: true }).url, page.pageUrl);
   assert.equal(verdictDecisionLabel('Approve Release'), 'Ship');
-  assert.equal(verdictDecisionLabel('Delay Release'), "Don't Ship");
+  assert.equal(verdictDecisionLabel('Delay Release'), "Don't Ship — Delay");
 });
 
 test('a partial dependency graph or uncertain timeline never shows a projected date', () => {

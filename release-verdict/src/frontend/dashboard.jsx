@@ -34,6 +34,7 @@ import { historicalFindingsForCourtroom, buildCourtroomCases } from '../courtroo
 import { courtroomRiskBadge } from '../dashboard/risk.mjs';
 import {
   blastCountLabels,
+  blastImpactSummary,
   blastStoryRisk,
   dashboardVersionSelection,
   verdictDecisionLabel,
@@ -437,8 +438,7 @@ function CourtroomPanel({
   const [decision, setDecision] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [rationale, setRationale] = useState('');
-  const [syncConfluence, setSyncConfluence] = useState(true);
-  const [localDecisionNotice, setLocalDecisionNotice] = useState('');
+  const [overrideRecommendation, setOverrideRecommendation] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [confirmation, setConfirmation] = useState(null);
   useEffect(() => { setConfirmation(null); }, [projectKey, versionId]);
@@ -486,8 +486,7 @@ function CourtroomPanel({
   useEffect(() => {
     if (!actionPlan) return;
     setDecision((current) => current || actionPlan.recommendedVerdict);
-    setRationale((current) => current || actionPlan.recommendedRationale);
-  }, [actionPlan?.recommendedVerdict, actionPlan?.recommendedRationale]);
+  }, [actionPlan?.recommendedVerdict]);
 
   async function reviewVerdictUpdate() {
     setSaving(true);
@@ -522,18 +521,53 @@ function CourtroomPanel({
     } finally { setSaving(false); }
   }
 
-  const submitVerdict = async (draft) => {
+  async function reviewNewVerdict() {
+    if (saving) return;
+    setSaving(true);
     setError('');
     setSavedPage(null);
-    setLocalDecisionNotice('');
-    if (!syncConfluence) {
-      setLocalDecisionNotice(`Decision recorded: ${decision}${targetDate ? ` (${targetDate})` : ''} — ${rationale.trim()}`);
-      return;
+    try {
+      const preview = await invoke('previewCourtroomVerdict', {
+        projectKey,
+        versionId,
+        spaceKey,
+        verdict: decision,
+        targetDate,
+        rationale,
+        overrideRecommendation,
+        historicalRisk,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+      if (preview?.error) throw new Error(preview.error);
+      setConfirmation({
+        kind: 'verdict',
+        title: 'Review live Confluence verdict',
+        args: { preview },
+        rows: [
+          `Courtroom recommendation: ${preview.decision.recommendedLabel}`,
+          `Decision: ${preview.decision.label}${preview.decision.overridesRecommendation ? ' (reviewed override)' : ''}`,
+          `Target date or conditions: ${preview.targetDate}`,
+          `Rationale: ${preview.rationale}`,
+          `Snapshot: ${preview.counts.doneCount}/${preview.counts.releaseCount} Done; ${preview.counts.blockerCount} active blockers; ${preview.counts.highRiskCount} high-risk historical matches.`,
+          `Dependency impact: ${preview.impactSummary}`,
+          ...preview.issues.map((issue) => `${issue.key}: ${issue.scope}`),
+        ],
+        boundary: 'Creates one new Confluence page from this exact live snapshot. Existing pages and Jira work items stay unchanged.',
+      });
+    } catch (previewError) {
+      setError(previewError.message || 'Could not build a live verdict preview.');
+    } finally {
+      setSaving(false);
     }
+  }
+
+  const submitVerdict = async ({ preview } = {}) => {
+    setError('');
+    setSavedPage(null);
     setSaving(true);
     try {
       const result = await invoke('saveCourtroomVerdict', {
-        ...draft,
+        preview,
         historicalRisk,
         confirmed: true,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -689,6 +723,8 @@ function CourtroomPanel({
               {dontShipCase.length
                 ? dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)
                 : <Text>No blockers were found in the evidence that was available.</Text>}
+              <Text>{blastImpactSummary(blast.findings)}</Text>
+              <Text>Dependency reach is structural; buffer-absorbed work is not projected-delay impacted.</Text>
               {snapshot.cases.caveats.map((item, index) => <Text key={`limit-${index}`}>{item}</Text>)}
               {verdict?.status === 'saved' && verdict.url
                 ? <Link href={verdict.url} openNewTab>{verdict.title}</Link>
@@ -705,70 +741,60 @@ function CourtroomPanel({
                   inputId="courtroom-decision"
                   options={[
                     listOption('Ship', 'Approve Release'),
-                    listOption("Don't Ship", 'Delay Release'),
+                    listOption("Don't Ship — Delay", 'Delay Release'),
                     listOption('Ship with Conditions', 'Ship with Conditions'),
                   ]}
                   value={listOption(verdictDecisionLabel(decision), decision)}
-                  onChange={(option) => setDecision(option?.value || 'Delay Release')}
+                  onChange={(option) => {
+                    const next = option?.value || 'Delay Release';
+                    setDecision(next);
+                    if (next === actionPlan?.recommendedVerdict) setOverrideRecommendation(false);
+                  }}
                 />
                 <Textfield
-                  placeholder="Target date / condition (e.g. Delay to Monday)"
+                  placeholder="Target (Delay to Monday or 2026-12-22)"
                   value={targetDate}
                   onChange={(event) => setTargetDate(event.target.value)}
                 />
                 <Button
                   appearance="primary"
                   isDisabled={saving || loading || historyLoading || !historicalRisk
-                    || historicalRisk.status === 'scanning' || (syncConfluence && !spaceKey) || !rationale.trim()}
+                    || historicalRisk.status === 'scanning' || !spaceKey
+                    || (decision !== actionPlan?.recommendedVerdict && !overrideRecommendation)}
                   onClick={() => {
-                    if (!syncConfluence) { submitVerdict({}); return; }
-                    setConfirmation({ kind: 'verdict', title: 'Review new Confluence verdict',
-                      args: { projectKey, versionId, verdict: decision, targetDate, rationale, spaceKey },
-                      rows: ['Page: new Release Verdict for ' + projectKey + ' / ' + (snapshot.cases.fixVersion || 'All project issues'),
-                        'Space: ' + spaceKey, 'Verdict: ' + verdictDecisionLabel(decision), 'Rationale: ' + rationale.trim(),
-                        'Date or condition: ' + (targetDate.trim() || 'Not specified')],
-                      boundary: 'Creates one new Confluence page. Existing pages and Jira work items stay unchanged.' });
+                    reviewNewVerdict();
                   }}
                 >
-                  {saving
-                    ? 'Saving...'
-                    : syncConfluence
-                      ? 'Review verdict before saving'
-                      : 'Confirm Decision'}
+                  {saving ? 'Checking live evidence...' : 'Review live verdict before saving'}
                 </Button>
               </Inline>
               <Textfield
-                placeholder="Rationale (pre-drafted from live evidence)"
+                placeholder="Additional reviewer context (optional; live counts are generated)"
                 value={rationale}
                 onChange={(event) => setRationale(event.target.value)}
               />
               <Inline space="space.150" alignBlock="center" shouldWrap>
-                <Checkbox
-                  label="Optional: Sync to Confluence Release Listing"
-                  isChecked={syncConfluence}
-                  onChange={() => setSyncConfluence(!syncConfluence)}
+                <Select
+                  inputId="courtroom-space"
+                  options={spaces.map((space) => listOption(spaceOptionLabel(space), space.key))}
+                  value={spaces.find((space) => space.key === spaceKey)
+                    ? listOption(spaceOptionLabel(spaces.find((space) => space.key === spaceKey)), spaceKey)
+                    : null}
+                  onChange={(option) => setSpaceKey(option?.value || '')}
                 />
-                {syncConfluence ? (
-                  <Select
-                    inputId="courtroom-space"
-                    options={spaces.map((space) => listOption(spaceOptionLabel(space), space.key))}
-                    value={spaces.find((space) => space.key === spaceKey)
-                      ? listOption(spaceOptionLabel(spaces.find((space) => space.key === spaceKey)), spaceKey)
-                      : null}
-                    onChange={(option) => setSpaceKey(option?.value || '')}
+                {decision !== actionPlan?.recommendedVerdict ? (
+                  <Checkbox
+                    label={`I intentionally override the Courtroom recommendation (${verdictDecisionLabel(actionPlan?.recommendedVerdict || '')})`}
+                    isChecked={overrideRecommendation}
+                    onChange={() => setOverrideRecommendation((value) => !value)}
                   />
                 ) : null}
               </Inline>
-              {localDecisionNotice ? (
-                <SectionMessage appearance="confirmation" title="Release decision confirmed">
-                  <Text>{localDecisionNotice}</Text>
-                </SectionMessage>
-              ) : null}
               <Stack space="space.100">
                 <Label labelFor="existing-verdict-id">Existing Confluence page ID (optional)</Label>
                 <Textfield id="existing-verdict-id" value={existingVerdictId} isDisabled={saving || !!updatePreview}
                   onChange={(event) => setExistingVerdictId(event.target.value)} />
-                <Button isDisabled={!syncConfluence || saving || !!updatePreview || !spaceKey || !existingVerdictId.trim() || !rationale.trim()}
+                <Button isDisabled={saving || !!updatePreview || !spaceKey || !existingVerdictId.trim() || !rationale.trim()}
                   onClick={reviewVerdictUpdate}>Review update to existing page</Button>
                 {updatePreview ? (
                   <SectionMessage appearance="warning" title="Confirm update to one existing page">
@@ -1271,7 +1297,7 @@ function Dashboard() {
       ? 'Loading live Jira data...'
       : blast
         ? graph.limited || graph.partial ? 'Partial Jira data · open Blast for loaded results'
-          : [counts.late, counts.blockers, counts.impacted, counts.buffered].filter(Boolean).join(' · ')
+          : [counts.late, counts.blockers, blastImpactSummary(blast.findings)].filter(Boolean).join(' · ')
         : 'Live Jira data unavailable',
     ghost: historicalStatus(historicalRisk, historyLoading, evidence),
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),
@@ -1419,7 +1445,7 @@ function Dashboard() {
       </Inline>
 
       <AdvisorPanel visible={isAdvisorVisible} sourcePanel={activePanel} graph={graph} blast={blast}
-        history={historicalRisk} evidence={evidence} verdict={verdict} releaseLabel={selectedVersion} demoSpaceKey={demoSpaceKey}
+        history={historicalRisk} evidence={evidence} verdict={verdict} releaseLabel={selectedVersion}
         onOpenCourtroom={() => { setAdvisorPinned(true); setActivePanel('courtroom'); }}
         onPrepareDemo={() => { setAdvisorPinned(true); setActivePanel('judge-tools'); }} />
 
@@ -1503,7 +1529,7 @@ function Dashboard() {
                       ? 'Ship: review the evidence' : 'Wait before shipping'}
               >
                 <Text>{quickCases.actionPlan.oneLineRecommendation}</Text>
-                <Text>{counts.impacted} · {counts.blockers}{evidence.reason ? ' · ' + evidence.reason : ''}.</Text>
+                <Text>{blastImpactSummary(blast.findings)} · {counts.blockers}{evidence.reason ? ' · ' + evidence.reason : ''}</Text>
                 <Inline space="space.100" shouldWrap>
                   <Button appearance="primary" onClick={() => setActivePanel('courtroom')}>
                     Open Courtroom &amp; Actions

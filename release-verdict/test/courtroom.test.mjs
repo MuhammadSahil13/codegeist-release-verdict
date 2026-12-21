@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assertReviewedVerdictSnapshot,
   buildCourtroomCases,
+  buildVerdictSnapshotRecord,
   escapeXml,
   historicalFindingsForCourtroom,
   normalizeVersionId,
+  normalizeVerdictTarget,
   validSpaceKey,
 } from '../src/courtroom/logic.mjs';
 
@@ -128,7 +131,7 @@ test('managed verdict changes only exact reviewed fields and rejects stale or fo
   const { buildVerdictUpdate, assertReviewedVerdict, managedMarker } = await import('../src/courtroom/verdict-update.mjs');
   const app = 'Release Verdict';
   const input = { pageId: '987', projectKey: 'KAN', releaseName: 'Shopping & QA', spaceKey: 'SD',
-    verdict: 'Delay Release', targetDate: 'After QA', rationale: 'Risk < high' };
+    verdict: 'Delay Release', targetDate: 'Delay to Monday', rationale: 'Risk < high' };
   const body = managedMarker(app, 'KAN', 'Shopping &amp; QA', 'SD')
     + '<p><strong>Decision:</strong> Approve Release</p><p><strong>Target date or conditions:</strong> Not specified</p>'
     + '<p><strong>Rationale:</strong> Safe &amp; ready</p><h2>Evidence</h2><p>Keep me exactly.</p>';
@@ -146,6 +149,76 @@ test('managed verdict changes only exact reviewed fields and rejects stale or fo
   assert.throws(() => buildVerdictUpdate({ app, page, spaceId: '10', input: { ...input, releaseName: 'Other' } }), /not a managed verdict/);
   assert.throws(() => buildVerdictUpdate({ app, page: { ...page, body: { storage: { value: body.replace(/^<p>.*?<\/p>/, '') } } }, spaceId: '10', input }), /not a managed verdict/);
   assert.throws(() => buildVerdictUpdate({ app, page, spaceId: '10', input: { ...input, ...preview.before } }), /No verdict changes/);
+});
+
+test('new verdict record uses one live snapshot for decision, counts, rationale and blocker list', () => {
+  const releaseNodes = Array.from({ length: 18 }, (_, index) => ({
+    key: `PLAT-${index + 1}`, summary: `Release story ${index + 1}`, inRelease: true, done: false,
+  }));
+  const snapshot = {
+    graph: {
+      projectKey: 'PLAT', fixVersion: 'Shopping App v2.0',
+      nodes: [...releaseNodes, {
+        key: 'PLAT-33510', summary: 'Payment API dependency', inRelease: false, done: false,
+      }],
+    },
+    blast: {
+      items: [],
+      findings: {
+        activeBlockers: [
+          { key: 'PLAT-33510', summary: 'Payment API dependency', daysLate: 2, blocks: ['PLAT-1'] },
+          { key: 'PLAT-33511', summary: 'Unreadable upstream dependency', daysLate: 1, blocks: ['PLAT-2'] },
+        ],
+        blockedItems: [], bufferedItems: [], chainDownstreamTicketKeys: ['PLAT-1', 'PLAT-2'],
+      },
+    },
+    history: {
+      jiraFindings: [{ id: 'incident-1', source: 'JIRA', severity: 'HIGH', title: 'Incident one' }],
+      confluenceFindings: [{ id: 'incident-2', source: 'CONFLUENCE', severity: 'HIGH', title: 'Incident two' }],
+      confluenceStatus: 'ok', coverage: { scanned: 18, requested: 18 },
+    },
+  };
+  snapshot.cases = buildCourtroomCases(snapshot);
+  const record = buildVerdictSnapshotRecord(snapshot, {
+    spaceKey: 'SD', targetDate: 'delay to monday', rationale: 'Waiting for owners to confirm.',
+  });
+
+  assert.equal(record.decision.value, 'Delay Release');
+  assert.equal(record.decision.label, "Don't Ship — Delay");
+  assert.equal(record.targetDate, 'Delay to Monday');
+  assert.deepEqual(record.counts, { doneCount: 0, releaseCount: 18, blockerCount: 2, highRiskCount: 2 });
+  assert.equal(record.rationale, 'Live snapshot: 0/18 Done; 2 active blockers; 2 high-risk historical matches.');
+  assert.match(record.impactSummary, /0 projected-delay impacted issues; 0 buffer-absorbed issues; chain affects 2 downstream tickets/);
+  assert.match(record.issues.find((issue) => issue.key === 'PLAT-33510').scope, /Outside selected release; active blocker/);
+  assert.match(record.issues.find((issue) => issue.key === 'PLAT-33511').scope, /Excluded from selected release list/);
+  assert.doesNotThrow(() => assertReviewedVerdictSnapshot(record, record));
+
+  const changedSnapshot = {
+    ...snapshot,
+    blast: { ...snapshot.blast, findings: { ...snapshot.blast.findings, activeBlockers: snapshot.blast.findings.activeBlockers.slice(0, 1) } },
+  };
+  changedSnapshot.cases = buildCourtroomCases(changedSnapshot);
+  const changed = buildVerdictSnapshotRecord(changedSnapshot, {
+    spaceKey: 'SD', targetDate: 'Delay to Monday', rationale: 'Waiting for owners to confirm.',
+  });
+  assert.throws(() => assertReviewedVerdictSnapshot(record, changed), /changed/);
+});
+
+test('delay targets reject typos and decision overrides need an explicit reviewed opt-in', () => {
+  assert.throws(() => normalizeVerdictTarget('dely to monday', 'Delay Release'), /Delay to Monday/);
+  assert.equal(normalizeVerdictTarget('  delay to monday ', 'Delay Release'), 'Delay to Monday');
+  const snapshot = {
+    graph: { projectKey: 'PLAT', fixVersion: 'v2', nodes: [{ key: 'PLAT-1', summary: 'Ready', inRelease: true, done: true }] },
+    blast: { items: [], findings: { activeBlockers: [], blockedItems: [], bufferedItems: [] } },
+    history: { jiraFindings: [], confluenceFindings: [], confluenceStatus: 'ok', coverage: { scanned: 1, requested: 1 } },
+  };
+  snapshot.cases = buildCourtroomCases(snapshot);
+  assert.throws(() => buildVerdictSnapshotRecord(snapshot, {
+    verdict: 'Delay Release', targetDate: 'Delay to Monday', spaceKey: 'SD',
+  }), /explicit override/);
+  assert.equal(buildVerdictSnapshotRecord(snapshot, {
+    verdict: 'Delay Release', targetDate: 'Delay to Monday', spaceKey: 'SD', overrideRecommendation: true,
+  }).decision.overridesRecommendation, true);
 });
 
 test('Confluence update fixture checks draft, next version, conflict, and actual readback', async () => {

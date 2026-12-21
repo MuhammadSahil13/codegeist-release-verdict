@@ -9,7 +9,13 @@ import {
   summarizeSimulationTradeoff,
 } from '../blast-radius/graph.mjs';
 import { dependencyGraphWarning } from '../dashboard/history.mjs';
-import { affectedOwnerTeamLabels, assignedBlastOwners, blastPlainHeadline } from '../dashboard/presentation.mjs';
+import {
+  affectedOwnerTeamLabels,
+  assignedBlastOwners,
+  blastImpactCounts,
+  blastImpactSummary,
+  blastPlainHeadline,
+} from '../dashboard/presentation.mjs';
 import { EvidenceNotice } from './evidence';
 import { countLabel } from '../text.mjs';
 
@@ -93,7 +99,7 @@ function IssueCard({ issue, baseline, critical, inspect, siteUrl, compact = fals
           {critical ? <Lozenge appearance="inprogress">Critical chain</Lozenge> : null}
           {issue.downstreamCount > 0 ? (
             <Lozenge appearance="default">
-              Affects {issue.downstreamCount} {issue.downstreamCount === 1 ? 'ticket' : 'tickets'}
+              Chain reaches {issue.downstreamCount} downstream {issue.downstreamCount === 1 ? 'ticket' : 'tickets'}
             </Lozenge>
           ) : null}
         </Inline>
@@ -189,9 +195,8 @@ export function BlastRadiusPanel({
   );
 
   const topBlocker = shown?.findings.activeBlockers?.[0] || shown?.findings.lateIssues?.[0] || null;
-  const impactedCount = shown?.findings.blockedItems.length || 0;
-  const bufferedCount = shown?.findings.bufferedItems.length || 0;
-  const downstreamCount = impactedCount + bufferedCount;
+  const impactCounts = blastImpactCounts(shown?.findings);
+  const impactSummary = blastImpactSummary(shown?.findings);
   const ownerNames = assignedBlastOwners(shown?.findings.affectedOwners).map((owner) => owner.name);
   const teamLabels = affectedOwnerTeamLabels(shown?.findings.affectedOwners, data?.teamworkGraph?.owners);
   const shipStatusAtRisk = Boolean(
@@ -294,23 +299,22 @@ export function BlastRadiusPanel({
               </Box>
             ) : null}
 
-            {downstreamCount > 0 ? (
-              <Box xcss={kpiCard}>
-                <Stack space="space.050">
-                  <Text>{sim ? 'Simulated impact' : 'Live delay impact'}</Text>
-                  <Heading size="small">
-                    {countLabel(impactedCount, 'impacted issue')}
-                  </Heading>
-                  {bufferedCount ? <Text>{countLabel(bufferedCount, 'issue')} has work pressure absorbed by available time; not counted as impacted.</Text> : null}
-                  {sim ? <Text>Live baseline: {countLabel(live.findings.blockedItems.length, 'impacted issue')}. Jira has not changed.</Text> : null}
-                  <Text>
-                    {ownerNames.length
-                      ? `Owners: ${ownerNames.slice(0, 4).join(', ')}`
-                      : 'Assignees not set yet on impacted stories'}
-                  </Text>
-                </Stack>
-              </Box>
-            ) : null}
+            <Box xcss={kpiCard}>
+              <Stack space="space.050">
+                <Text>{sim ? 'Simulated delay and dependency reach' : 'Live delay and dependency reach'}</Text>
+                <Heading size="small">
+                  {countLabel(impactCounts.projectedDelayImpacted, 'projected-delay impacted issue')}
+                </Heading>
+                <Text>{impactSummary}</Text>
+                <Text>Dependency reach is structural; buffer-absorbed work is not projected-delay impacted.</Text>
+                {sim ? <Text>Live baseline: {blastImpactSummary(live.findings)} Jira has not changed.</Text> : null}
+                <Text>
+                  {ownerNames.length
+                    ? `Owners: ${ownerNames.slice(0, 4).join(', ')}`
+                    : 'Assignees not set yet on delayed or buffer-absorbed stories'}
+                </Text>
+              </Stack>
+            </Box>
           </Inline>
 
           {/* Schedule Compression Hint when downstream slack exists */}
@@ -491,7 +495,8 @@ export function BlastRadiusPanel({
                 </Text>
                 {issueDetails.compressedWindow ? <Text>{issueDetails.compressedWindow.warning}</Text> : null}
                 <Text>Blocked by: {issueDetails.upstream.join(', ') || 'None'}</Text>
-                <Text>Blocks ({issueDetails.downstreamCount} downstream): {issueDetails.downstream.join(', ') || 'None'}</Text>
+                <Text>Directly blocks: {issueDetails.downstream.join(', ') || 'None'}</Text>
+                <Text>Chain reaches {issueDetails.downstreamCount} downstream {issueDetails.downstreamCount === 1 ? 'ticket' : 'tickets'}.</Text>
                 <Inline space="space.100">
                   <Link href={`${data.siteUrl}/browse/${encodeURIComponent(issueDetails.key)}`} openNewTab>
                     Open {issueDetails.key} in Jira

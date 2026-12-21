@@ -8,7 +8,6 @@ import {
   validSpaceKey,
 } from './logic.mjs';
 import { countLabel } from '../text.mjs';
-import { verdictDecisionLabel } from '../dashboard/presentation.mjs';
 
 export async function listCourtroomSpaces() {
   const response = await api.asUser().requestConfluence(
@@ -26,8 +25,10 @@ export async function listCourtroomSpaces() {
 }
 
 function issueLink(siteUrl, issue) {
+  const text = `${issue.key}: ${issue.summary}${issue.scope ? ` — ${issue.scope}` : ''}`;
+  if (!issue.linkable) return `<li>${escapeXml(text)}</li>`;
   const url = `${siteUrl}/browse/${encodeURIComponent(issue.key)}`;
-  return `<li><a href="${escapeXml(url)}">${escapeXml(issue.key)}: ${escapeXml(issue.summary)}</a></li>`;
+  return `<li><a href="${escapeXml(url)}">${escapeXml(text)}</a></li>`;
 }
 
 function caseList(items, emptyText) {
@@ -46,18 +47,12 @@ function evidenceList(findings) {
   }).join('')}</ul>`;
 }
 
-export async function publishVerdict({ snapshot, verdict, targetDate, rationale, spaceKey, siteUrl }) {
-  const allowedVerdicts = new Set(['Approve Release', 'Delay Release', 'Ship with Conditions']);
-  if (!allowedVerdicts.has(verdict)) throw new Error('Choose a valid release verdict.');
-  if (typeof rationale !== 'string' || !rationale.trim() || rationale.length > 2000) {
-    throw new Error('Enter a rationale of 1 to 2000 characters.');
+export async function publishVerdict({ snapshot, record, siteUrl }) {
+  if (record?.contract !== 'ReleaseVerdictSnapshot/v1') {
+    throw new Error('Save a server-reviewed live verdict snapshot, not a browser draft.');
   }
-  if (typeof targetDate !== 'string' || targetDate.length > 120) {
-    throw new Error('Target date or conditions must be 120 characters or fewer.');
-  }
-
-  // Keep the exact key from the selector: personal space keys are case-sensitive.
-  const normalizedSpaceKey = normalizeSpaceKey(spaceKey);
+  // Keep the exact key from the reviewed selector: personal keys are case-sensitive.
+  const normalizedSpaceKey = normalizeSpaceKey(record.spaceKey);
   if (!validSpaceKey(normalizedSpaceKey)) throw new Error('Choose a valid Confluence space.');
   const spacesResponse = await api.asUser().requestConfluence(
     route`/wiki/api/v2/spaces?keys=${normalizedSpaceKey}&limit=1`,
@@ -75,9 +70,8 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
 
   const cases = snapshot.cases;
   const savedAt = new Date().toISOString();
-  const releaseName = cases.fixVersion || 'All project issues';
+  const releaseName = record.fixVersion || 'All project issues';
   const title = `Release Verdict - ${cases.projectKey} - ${releaseName} - ${savedAt}`;
-  const issues = snapshot.graph.nodes.filter((issue) => issue.inRelease);
   const findings = [
     ...snapshot.history.jiraFindings,
     ...snapshot.history.confluenceFindings,
@@ -86,11 +80,14 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
     managedMarker(APP_LABEL, cases.projectKey, escapeXml(releaseName), escapeXml(normalizedSpaceKey)),
     `<h1>Release Verdict: ${escapeXml(releaseName)}</h1>`,
     `<p><strong>Project:</strong> ${escapeXml(cases.projectKey)}</p>`,
-    `<p><strong>Decision:</strong> ${escapeXml(verdictDecisionLabel(verdict))}</p>`,
-    `<p><strong>Target date or conditions:</strong> ${escapeXml(targetDate.trim() || 'Not specified')}</p>`,
-    `<p><strong>Rationale:</strong> ${escapeXml(rationale.trim())}</p>`,
+    `<p><strong>Decision:</strong> ${escapeXml(record.decision.label)}</p>`,
+    `<p><strong>Courtroom recommendation:</strong> ${escapeXml(record.decision.recommendedLabel)}</p>`,
+    `<p><strong>Target date or conditions:</strong> ${escapeXml(record.targetDate)}</p>`,
+    `<p><strong>Rationale:</strong> ${escapeXml(record.rationale)}</p>`,
+    ...(record.reviewerContext ? [`<p><strong>Reviewer context:</strong> ${escapeXml(record.reviewerContext)}</p>`] : []),
     `<p><strong>Saved at:</strong> ${escapeXml(savedAt)}</p>`,
-    `<p><strong>Snapshot:</strong> ${cases.doneCount} of ${countLabel(cases.releaseCount, 'issue')} Done; ${countLabel(cases.blockers.length, 'overdue dependency blocker')}; ${countLabel(cases.highRiskCount, 'high-risk historical match', 'high-risk historical matches')}.</p>`,
+    `<p><strong>Snapshot:</strong> ${record.counts.doneCount} of ${countLabel(record.counts.releaseCount, 'issue')} Done; ${countLabel(record.counts.blockerCount, 'active blocker')}; ${countLabel(record.counts.highRiskCount, 'high-risk historical match', 'high-risk historical matches')}.</p>`,
+    `<p><strong>Dependency impact:</strong> ${escapeXml(record.impactSummary)}</p>`,
     '<h2>Ship case</h2>',
     caseList(cases.shipCase, 'No positive evidence was available.'),
     '<h2>Do not ship case</h2>',
@@ -99,8 +96,8 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
     caseList([cases.actionPlan?.oneLineRecommendation].filter(Boolean), 'Review the blockers and confirm the next release decision in Jira.'),
     '<h2>Caveats</h2>',
     caseList(cases.caveats || [], 'None.'),
-    '<h2>Release issues</h2>',
-    `<ul>${issues.map((issue) => issueLink(siteUrl, issue)).join('')}</ul>`,
+    '<h2>Release issues and active blockers</h2>',
+    `<ul>${record.issues.map((issue) => issueLink(siteUrl, issue)).join('')}</ul>`,
     '<h2>Historical evidence</h2>',
     evidenceList(findings),
   ].join('');
@@ -138,7 +135,15 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
   const pageUrl = webui
     ? (webui.startsWith('http') ? webui : `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`)
     : (page?.id ? `${siteUrl}/wiki/pages/viewpage.action?pageId=${encodeURIComponent(page.id)}` : null);
-  return { title: page?.title || title, pageUrl, verified, verdict, lastModified: page?.version?.createdAt || savedAt };
+  return {
+    title: page?.title || title,
+    pageUrl,
+    verified,
+    decision: record.decision,
+    snapshot: record.counts,
+    impactSummary: record.impactSummary,
+    lastModified: page?.version?.createdAt || savedAt,
+  };
 }
 
 const APP_LABEL = 'Release Verdict';

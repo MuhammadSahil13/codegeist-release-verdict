@@ -1,3 +1,5 @@
+import { normalizeVerdictTarget } from './logic.mjs';
+
 export const managedMarker = (app, project, release, space) =>
   `<p><strong>Managed verdict:</strong> ${app} / ${project} / ${release} / ${space}</p>`;
 
@@ -29,7 +31,11 @@ export function buildVerdictUpdate({ app, page, spaceId, input }) {
     throw new Error('Choose a verdict and enter valid conditions and rationale.');
   }
   const before = {};
-  const after = { verdict, targetDate: targetDate.trim() || 'Not specified', rationale: rationale.trim() };
+  const after = {
+    verdict,
+    targetDate: normalizeVerdictTarget(targetDate, verdict),
+    rationale: rationale.trim(),
+  };
   let updatedBody = body;
   for (const [key, label] of fields) {
     const prefix = `<p><strong>${label}:</strong> `;

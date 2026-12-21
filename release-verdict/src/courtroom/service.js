@@ -2,6 +2,8 @@ import api, { route } from '@forge/api';
 import { listBlastRadiusVersions, loadBlastRadius } from '../blast-radius/forge-adapter';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import {
+  assertReviewedVerdictSnapshot,
+  buildVerdictSnapshotRecord,
   buildCourtroomCases,
   historicalFindingsForCourtroom,
   normalizeVersionId,
@@ -44,22 +46,10 @@ export async function loadCourtroomSnapshot({
   return { ...snapshot, cases: buildCourtroomCases(snapshot) };
 }
 
-export async function saveCourtroomVerdict({
-  confirmed,
-  projectKey,
-  versionId,
-  siteUrl,
-  timeZone,
-  historicalRisk,
-  ...decision
-}) {
-  if (confirmed !== true) throw new Error('Confirm the exact Confluence verdict before saving.');
+function assertHistoricalRiskMatchesSnapshot(snapshot, historicalRisk) {
   if (historicalRisk?.contract !== 'HistoricalRisk/v1' || historicalRisk.status === 'scanning') {
     throw new Error('Wait for the shared release history scan to finish before saving a verdict.');
   }
-  const snapshot = await loadCourtroomSnapshot({
-    projectKey, versionId, siteUrl, timeZone, historicalRisk,
-  });
   const expectedKeys = new Set(snapshot.graph.nodes
     .filter((issue) => issue.inRelease)
     .map((issue) => issue.key.toUpperCase()));
@@ -72,7 +62,66 @@ export async function saveCourtroomVerdict({
     || [...expectedKeys].some((key) => !reportedKeys.has(key))) {
     throw new Error('The live release selection changed during scanning. Refresh evidence before saving a verdict.');
   }
-  return publishVerdict({ snapshot, siteUrl, ...decision });
+}
+
+async function currentVerdictSnapshot({ projectKey, versionId, siteUrl, timeZone, historicalRisk }) {
+  const snapshot = await loadCourtroomSnapshot({
+    projectKey, versionId, siteUrl, timeZone, historicalRisk,
+  });
+  assertHistoricalRiskMatchesSnapshot(snapshot, historicalRisk);
+  return snapshot;
+}
+
+/**
+ * Read-only first phase of a new verdict. It deliberately performs the same
+ * live Jira/ghost reads that the write path will repeat after confirmation.
+ */
+export async function previewCourtroomVerdict({
+  projectKey,
+  versionId,
+  siteUrl,
+  timeZone,
+  historicalRisk,
+  verdict,
+  targetDate,
+  rationale,
+  overrideRecommendation,
+  spaceKey,
+}) {
+  const snapshot = await currentVerdictSnapshot({ projectKey, versionId, siteUrl, timeZone, historicalRisk });
+  return buildVerdictSnapshotRecord(snapshot, {
+    verdict, targetDate, rationale, overrideRecommendation, spaceKey,
+  });
+}
+
+/**
+ * Write phase for a new verdict. Never trust the browser's former counts or
+ * prose: rebuild the live snapshot, rebuild the record, and require an exact
+ * match with the record the user reviewed before creating the Confluence page.
+ */
+export async function saveCourtroomVerdict({
+  confirmed,
+  preview,
+  projectKey,
+  versionId,
+  siteUrl,
+  timeZone,
+  historicalRisk,
+}) {
+  if (confirmed !== true) throw new Error('Confirm the exact Confluence verdict before saving.');
+  if (!preview || preview.contract !== 'ReleaseVerdictSnapshot/v1') {
+    throw new Error('Review a fresh live verdict preview before saving.');
+  }
+  const snapshot = await currentVerdictSnapshot({ projectKey, versionId, siteUrl, timeZone, historicalRisk });
+  const current = buildVerdictSnapshotRecord(snapshot, {
+    verdict: preview.decision?.value,
+    targetDate: preview.targetDate,
+    rationale: preview.reviewerContext,
+    overrideRecommendation: preview.decision?.overridesRecommendation === true,
+    spaceKey: preview.spaceKey,
+  });
+  assertReviewedVerdictSnapshot(preview, current);
+  return publishVerdict({ snapshot, record: current, siteUrl });
 }
 
 /**

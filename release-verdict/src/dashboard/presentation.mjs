@@ -14,12 +14,20 @@ export function dashboardVersionSelection(versions, requestedVersionId) {
 }
 
 export function verdictDecisionLabel(value) {
-  return { 'Approve Release': 'Ship', 'Delay Release': "Don't Ship" }[value] || value;
+  return { 'Approve Release': 'Ship', 'Delay Release': "Don't Ship — Delay" }[value] || value;
 }
 
 export function verifiedVerdictState(result) {
   if (!result?.verified || !result.pageUrl) return null;
-  return { status: 'saved', title: result.title, url: result.pageUrl, lastModified: result.lastModified || null };
+  return {
+    status: 'saved',
+    title: result.title,
+    url: result.pageUrl,
+    decision: result.decision || null,
+    snapshot: result.snapshot || null,
+    impactSummary: result.impactSummary || '',
+    lastModified: result.lastModified || null,
+  };
 }
 
 export function projectedShipDate(graph, blast) {
@@ -125,6 +133,34 @@ export function blastCountLabels(findings) {
   };
 }
 
+/**
+ * The delay projection and the dependency graph answer different questions.
+ * Keep their numbers together and label each one so a structurally downstream
+ * ticket is never silently represented as a projected schedule delay.
+ */
+export function blastImpactCounts(findings) {
+  const projectedDelayImpacted = Array.isArray(findings?.blockedItems) ? findings.blockedItems.length : 0;
+  const bufferAbsorbed = Array.isArray(findings?.bufferedItems) ? findings.bufferedItems.length : 0;
+  const explicitKeys = Array.isArray(findings?.chainDownstreamTicketKeys)
+    ? findings.chainDownstreamTicketKeys.filter(Boolean)
+    : [];
+  // Older saved/in-flight responses do not have the unique key list. Their
+  // blocker reach is only a fallback, and uses the largest chain rather than a
+  // sum so overlapping chains cannot be double-counted.
+  const chainDownstreamTickets = explicitKeys.length
+    ? new Set(explicitKeys).size
+    : Math.max(0, ...(findings?.activeBlockers || []).map((item) => Number(item.downstreamCount) || 0));
+  return { projectedDelayImpacted, bufferAbsorbed, chainDownstreamTickets };
+}
+
+/** One wording source for Home, Blast, Courtroom, Advisor, and Agent results. */
+export function blastImpactSummary(findings) {
+  const { projectedDelayImpacted, bufferAbsorbed, chainDownstreamTickets } = blastImpactCounts(findings);
+  return `${countLabel(projectedDelayImpacted, 'projected-delay impacted issue')}; `
+    + `${countLabel(bufferAbsorbed, 'buffer-absorbed issue')}; `
+    + `chain affects ${countLabel(chainDownstreamTickets, 'downstream ticket')}.`;
+}
+
 export function assignedBlastOwners(affectedOwners = []) {
   return affectedOwners.filter((owner) => owner.ownerId || owner.name !== 'Unassigned');
 }
@@ -142,17 +178,16 @@ export function affectedOwnerTeamLabels(affectedOwners = [], enrichedOwners = []
 export function blastPlainHeadline(result, graph) {
   const findings = result.findings;
   const blockers = findings.activeBlockers.length;
-  const impacted = findings.blockedItems.length;
-  const buffered = findings.bufferedItems.length;
   const uncertain = Boolean(result.cycles?.length || result.uncertainReleaseDate || graph.partial || graph.limited);
   const scope = graph.fixVersion || graph.projectKey;
   const summary = [
     countLabel(blockers, 'overdue blocker'),
-    countLabel(impacted, 'impacted issue'),
-    countLabel(buffered, 'buffer-absorbed issue'),
+    blastImpactSummary(findings),
   ].join(' · ');
   const next = uncertain ? 'The projected ship date cannot be confirmed from this dependency data.'
     : findings.impliedReleaseDate ? 'Projected ship date: ' + findings.impliedReleaseDate + '.'
       : 'No projected ship date is available.';
-  return scope + ': ' + summary + '. ' + next;
+  // The shared impact wording is a complete sentence. Avoid a doubled period
+  // when it is embedded in the longer Blast headline.
+  return scope + ': ' + summary + (summary.endsWith('.') ? ' ' : '. ') + next;
 }

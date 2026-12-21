@@ -4,6 +4,7 @@ import { saveMitigation, scanGhostHistory } from '../resolvers/ghost';
 import { getSavedReleaseVerdict } from '../dashboard/service';
 import { listCourtroomVersions, loadCourtroomSnapshot } from '../courtroom/service';
 import { rankStoriesByImpact } from '../blast-radius/graph.mjs';
+import { blastImpactSummary } from '../dashboard/presentation.mjs';
 
 const isIssueKey = (value) => typeof value === 'string'
   && /^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(value.trim());
@@ -44,6 +45,7 @@ export async function checkReleaseReadiness({ projectKey, fixVersion = '', siteU
     doneCount: snapshot.cases.doneCount,
     activeBlockers: snapshot.blast.findings.activeBlockers,
     blockedItems: snapshot.blast.findings.blockedItems,
+    impactSummary: blastImpactSummary(snapshot.blast.findings),
     historicalRisk: snapshot.historicalRisk,
     latestVerdict: verdict,
     generatedAt: snapshot.graph.computedAt,

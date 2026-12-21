@@ -97,8 +97,10 @@ unchanged unless the site owner approves a change.
 
 The Advisor tab includes a read-only live-evidence briefing. Its Rovo Chat
 button is shown as available only when Forge reports that Rovo is enabled on
-the current site. MCP client access needs separate admin exposure and OAuth.
-Configured tools are not evidence of a successful connection.
+the current site. Opening it does not send a prompt: review the optional draft
+in Advisor, then type or paste any question into Rovo Chat yourself. MCP client
+access needs separate admin exposure and OAuth. Configured tools are not
+evidence of a successful connection.
 
 In Rovo Chat, preview the exact change and confirm it separately before invoking
 a write. Existing managed verdict updates, the release-risk label, eligible

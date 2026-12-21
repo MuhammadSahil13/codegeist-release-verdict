@@ -10,7 +10,7 @@ import {
   reusableHistoryRecords,
   scanHistoricalIssuesInBatches,
 } from '../src/dashboard/history.mjs';
-import { blastCountLabels } from '../src/dashboard/presentation.mjs';
+import { blastCountLabels, blastImpactCounts, blastImpactSummary } from '../src/dashboard/presentation.mjs';
 import { completeExcerpt, truncateAtWord } from '../src/text.mjs';
 import { analyzeMatch } from '@codegeist/ghost-core/analysis';
 
@@ -157,6 +157,42 @@ test('P3: impacted and buffer-absorbed counts equal the cards labeled that way',
   assert.equal(court.blockedItems.length, impactedCards.length);
   assert.equal(court.bufferedItems.length, bufferedCards.length);
   assert.ok(court.dontShipCase.some((line) => line.startsWith('2 issues have a compressed working window')));
+});
+
+test('P3: projected delay, absorbed buffer, and structural reach use one explicit summary', () => {
+  const graph = {
+    projectKey: 'KAN', fixVersion: 'Version 2.0', today: '2026-12-16',
+    computedAt: '2026-12-16T12:00:00Z', releaseDate: '2026-12-31',
+    nodes: [
+      issue('KAN-1', '2026-12-14'),
+      issue('KAN-2', '2026-12-20'),
+      issue('KAN-3', '2026-12-20'),
+      issue('KAN-4', '2026-12-28'),
+      issue('KAN-5', '2026-12-28'),
+    ],
+    edges: [['KAN-1', 'KAN-2'], ['KAN-1', 'KAN-3'], ['KAN-2', 'KAN-4'], ['KAN-3', 'KAN-5']],
+  };
+  const blast = computeBlastRadius(graph);
+  assert.deepEqual(blast.findings.chainDownstreamTicketKeys, ['KAN-2', 'KAN-3', 'KAN-4', 'KAN-5']);
+  assert.deepEqual(blastImpactCounts(blast.findings), {
+    projectedDelayImpacted: 0, bufferAbsorbed: 2, chainDownstreamTickets: 4,
+  });
+  assert.equal(
+    blastImpactSummary(blast.findings),
+    '0 projected-delay impacted issues; 2 buffer-absorbed issues; chain affects 4 downstream tickets.',
+  );
+});
+
+test('P3: Home, Blast, Courtroom, Advisor, and agent results share the impact wording', () => {
+  const dashboard = readFileSync(new URL('../src/frontend/dashboard.jsx', import.meta.url), 'utf8');
+  const blast = readFileSync(new URL('../src/frontend/blast-radius.jsx', import.meta.url), 'utf8');
+  const advisor = readFileSync(new URL('../src/frontend/advisor.jsx', import.meta.url), 'utf8');
+  const agent = readFileSync(new URL('../src/rovo/advisorEvidenceActions.js', import.meta.url), 'utf8');
+  const mcp = readFileSync(new URL('../src/mcp/service.js', import.meta.url), 'utf8');
+  assert.match(dashboard, /statuses[\s\S]*?blastImpactSummary\(blast\.findings\)/);
+  assert.match(dashboard, /function CourtroomPanel[\s\S]*?blastImpactSummary\(blast\.findings\)/);
+  for (const source of [blast, advisor, agent, mcp]) assert.match(source, /blastImpactSummary/);
+  assert.match(blast, /Chain reaches \{issue\.downstreamCount\} downstream/);
 });
 
 test('P3: the visible upstream is the cascade only; unrelated "No projected delay" issues are counted, not shown', () => {

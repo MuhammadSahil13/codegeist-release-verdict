@@ -184,6 +184,13 @@ export function computeBlastRadius(input, simulation) {
   }));
   const buffered = items.filter((item) => item.state === 'buffered');
   const impacted = items.filter((item) => item.state === 'impacted');
+  // Projected-delay impact and dependency reach deliberately measure different
+  // things. A ticket can be structurally downstream without its own planned
+  // date moving (for example, when its available buffer absorbs the delay).
+  // Keep the unique structural reach alongside the schedule-state lists so
+  // every surface can explain that distinction without adding these counts.
+  const chainDownstreamTicketKeys = [...new Set(activeBlockers.flatMap((blocker) =>
+    walk(blocker.key, next, (from, to) => !done(to) && validEdge(from, to))))].sort();
   const cascadeKeys = new Set(items
     .filter((item) => item.state !== 'neutral')
     .map((item) => item.key));
@@ -227,6 +234,7 @@ export function computeBlastRadius(input, simulation) {
         ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, impactedDate, blockedBy })),
       bufferedItems: buffered.map(({ key, summary, assignee, plannedDate, absorbedSlack, compressedWindow }) =>
         ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, absorbedSlack, compressedWindow })),
+      chainDownstreamTicketKeys,
       affectedOwners: [...owners.values(), ...(unassignedTicketKeys.length
         ? [{ name: 'Unassigned', ticketKeys: unassignedTicketKeys }] : [])],
       unassignedTicketKeys,

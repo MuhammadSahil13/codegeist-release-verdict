@@ -76,6 +76,34 @@ function pageUrl(webui, siteUrl) {
   return `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`;
 }
 
+const decodeStorageText = (value) => String(value || '')
+  .replace(/&amp;/g, '&')
+  .replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'")
+  .trim();
+
+function storageField(body, label) {
+  const match = new RegExp(`<p><strong>${label}:</strong>\\s*([^<]*)<\\/p>`, 'i').exec(body || '');
+  return match ? decodeStorageText(match[1]) : '';
+}
+
+function savedVerdictDetails(body) {
+  const decisionLabel = storageField(body, 'Decision');
+  const snapshot = storageField(body, 'Snapshot');
+  const impactSummary = storageField(body, 'Dependency impact');
+  const counts = /^(\d+) of (\d+) issues? Done; (\d+) active blockers?; (\d+) high-risk historical matches?\.$/.exec(snapshot);
+  return {
+    decision: decisionLabel ? { label: decisionLabel } : null,
+    snapshot: counts ? {
+      doneCount: Number(counts[1]), releaseCount: Number(counts[2]),
+      blockerCount: Number(counts[3]), highRiskCount: Number(counts[4]),
+    } : null,
+    impactSummary,
+  };
+}
+
 export async function getSavedReleaseVerdict({ projectKey, fixVersion, siteUrl = '' }) {
   if (!isProjectKey(projectKey)) throw new Error('Enter a valid Jira project key.');
   const version = safeCqlValue(fixVersion);
@@ -110,12 +138,25 @@ export async function getSavedReleaseVerdict({ projectKey, fixVersion, siteUrl =
     if (!latest) return { status: 'pending', title: '', url: '', lastModified: null };
 
     const content = latest.content || {};
+    let details = { decision: null, snapshot: null, impactSummary: '' };
+    if (content.id) {
+      try {
+        const page = await api.asUser().requestConfluence(
+          route`/wiki/api/v2/pages/${content.id}?body-format=storage`,
+          { headers: { Accept: 'application/json' } },
+        );
+        if (page.ok) details = savedVerdictDetails((await page.json())?.body?.storage?.value);
+      } catch {
+        // The page link remains useful when the optional structured read is unavailable.
+      }
+    }
     return {
       status: 'saved',
       title: latest.title || content.title || 'Saved release verdict',
       url: pageUrl(content._links?.webui || latest.url, siteUrl)
         || (content.id ? `${siteUrl}/wiki/pages/viewpage.action?pageId=${encodeURIComponent(content.id)}` : ''),
       lastModified: latest.lastModified || null,
+      ...details,
     };
   } catch (error) {
     return {

@@ -6,6 +6,9 @@ const route = (strings, ...values) => String.raw({ raw: strings }, ...values);
 const ok = (body) => ({ ok: true, json: async () => body });
 const march = { title: 'March Incident: One-Click Payment Double Charge and Rollback',
   content: { id: '295127', _links: { webui: '/spaces/EO/pages/295127' } }, excerpt: 'March payment incident' };
+const priorVerdict = { title: 'Release Verdict - PLAT - Shopping App v2.0 - 2025-03-01T00:00:00.000Z',
+  content: { id: '999', _links: { webui: '/spaces/PLAT/pages/999' } },
+  excerpt: 'Delay release because of an unresolved blocker.' };
 const checkout = { key: 'PLAT-33511', fields: {
   project: { key: 'PLAT' }, summary: 'Checkout payment integration test',
   description: 'Verify checkout uses the Payment API idempotency key and rejects duplicate submissions.',
@@ -31,6 +34,13 @@ const options = { route, api: { asUser: () => ({
   },
 }) } };
 const site = 'https://demo.atlassian.net';
+const verdictOnlyOptions = {
+  ...options,
+  api: { asUser: () => ({
+    ...options.api.asUser(),
+    requestConfluence: async () => ok({ results: [priorVerdict] }),
+  }) },
+};
 
 test('checkout Ghost pulls the March incident from a focused query and uses the actual evidence body', async () => {
   const model = await scanGhostHistory(checkout.key, site, options);
@@ -48,4 +58,16 @@ test('release readiness shows real high past risk through an open blocker, acros
   assert.deepEqual(model.findings, preloaded.findings);
   const noBlocker = { ...readiness, fields: { ...readiness.fields, issuelinks: [] } };
   assert.equal((await scanGhostHistory(readiness.key, site, { ...options, issueData: noBlocker })).riskLevel, 'LOW');
+});
+
+test('Release Verdict pages are not historical Ghost evidence, while the March incident remains so', async () => {
+  const ownVerdictOnly = await scanGhostHistory(readiness.key, site, verdictOnlyOptions);
+  assert.equal(ownVerdictOnly.riskLevel, 'LOW');
+  assert.equal(ownVerdictOnly.findingsCount, 0);
+  assert.deepEqual(ownVerdictOnly.findings, []);
+
+  const marchIncident = await scanGhostHistory(readiness.key, site, options);
+  assert.equal(marchIncident.riskLevel, 'HIGH');
+  assert.equal(marchIncident.findingsCount, 1);
+  assert.equal(marchIncident.findings[0].id, '295127');
 });

@@ -2,7 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Button, Inline, Label, Link, Lozenge, SectionMessage, Stack, Text, TextArea } from '@forge/react';
 import { rovo } from '@forge/bridge';
 import { buildCourtroomCases, historicalFindingsForCourtroom } from '../courtroom/logic.mjs';
-import { affectedOwnerTeamLabels, assignedBlastOwners, projectedShipDate } from '../dashboard/presentation.mjs';
+import {
+  affectedOwnerTeamLabels,
+  assignedBlastOwners,
+  blastImpactSummary,
+  projectedShipDate,
+} from '../dashboard/presentation.mjs';
 import { advisorSurface } from '../dashboard/operator.mjs';
 import { evidenceSpaceLabel, groupConfluenceEvidence, uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
@@ -20,7 +25,7 @@ const agentName = 'Release Verdict Agent';
 const agentKey = 'release-verdict-advisor';
 
 export function AdvisorPanel({ visible, sourcePanel, graph, blast, history, evidence, verdict,
-  releaseLabel, demoSpaceKey, onOpenCourtroom, onPrepareDemo }) {
+  releaseLabel, onOpenCourtroom, onPrepareDemo }) {
   const origin = advisorSurface(sourcePanel);
   const [selectedTab, setTab] = useState(null);
   const tab = selectedTab || origin.tab;
@@ -45,18 +50,8 @@ export function AdvisorPanel({ visible, sourcePanel, graph, blast, history, evid
     setLaunchError('');
     setOpening(true);
     try {
-      const selectedPrompt = question.trim() || prompts.find(([id]) => id === tab)[2];
-      const scope = releaseLabel && releaseLabel !== 'All project issues'
-        ? 'Selected release: ' + releaseLabel + '.'
-        : 'Use all project issues; do not choose a fix version.';
       await rovo.open({
         type: 'forge', agentName, agentKey,
-        prompt: 'Project: ' + graph.projectKey + '. ' + scope
-          + '\nOpened from: ' + origin.label
-          + (tab === 'setup' && demoSpaceKey ? '\nVisible Confluence space selected in Tools: ' + demoSpaceKey : '')
-          + '\nDashboard time zone: ' + Intl.DateTimeFormat().resolvedOptions().timeZone
-          + '\nUser question: ' + selectedPrompt
-          + '\nStart with a read-only inspection. Do not change any records from this message; present a plan first if a write is requested.',
       });
     } catch {
       setLaunchError('Could not open the Agent in Rovo Chat. Nothing changed. Try again, or use the read-only briefing below.');
@@ -76,6 +71,7 @@ export function AdvisorPanel({ visible, sourcePanel, graph, blast, history, evid
   const decision = cases.riskLevel === 'HIGH' ? 'Wait' : insufficient ? 'Need more evidence'
     : cases.actionPlan.recommendedVerdict === 'Approve Release' ? 'Ship' : 'Wait';
   const owners = assignedBlastOwners(blast.findings.affectedOwners);
+  const impactSummary = blastImpactSummary(blast.findings);
   const teamLookupFailed = Boolean(graph.teamworkGraph?.failed);
   const teams = affectedOwnerTeamLabels(blast.findings.affectedOwners, graph.teamworkGraph?.owners);
   const rescue = cases.actionPlan;
@@ -84,12 +80,13 @@ export function AdvisorPanel({ visible, sourcePanel, graph, blast, history, evid
   const proposedDates = datesUncertain ? [] : (rescue.compressionPlan?.proposedUpdates || [])
     .filter(({ currentDueDate, proposedDueDate }) => proposedDueDate && currentDueDate !== proposedDueDate);
   const saved = verdict?.status === 'saved' && verdict.url;
+  const suggestedQuestion = prompts.find(([id]) => id === tab)?.[2] || prompts[0][2];
   return (
     <Stack space="space.150">
       <Inline space="space.100" shouldWrap>
         <Lozenge appearance={rovoStatus === 'Ready' ? 'success' : 'default'}>Rovo: {rovoStatus}</Lozenge>
         <Text>{origin.label} · {graph.projectKey} · {releaseLabel}</Text>
-        <Text>The Advisor briefing is read-only. Release Verdict Agent works in Rovo Chat, after you review and confirm any changes.</Text>
+        <Text>The Advisor briefing is read-only. Open Rovo Chat does not send a prompt; review and send any question in Rovo Chat yourself. Any write still requires separate confirmation.</Text>
       </Inline>
       {rovoStatus === 'Could not check' ? (
         <Button onClick={() => { setRovoStatus('Checking'); setStatusAttempt((value) => value + 1); }}>Check Rovo again</Button>
@@ -103,6 +100,8 @@ export function AdvisorPanel({ visible, sourcePanel, graph, blast, history, evid
       <SectionMessage appearance={decision === 'Ship' ? 'information' : 'warning'} title={decision}>
         {cases.releaseCount ? <Text>{cases.doneCount} of {cases.releaseCount} selected Jira issues are Done.</Text>
           : <Text>No issues are visible in this release selection.</Text>}
+        <Text>{impactSummary}</Text>
+        <Text>Dependency reach is structural; buffer-absorbed work is not projected-delay impacted.</Text>
         {insufficient ? <Text>{evidence?.reason || 'Not all release evidence is available yet.'}</Text> : null}
         {datesUncertain ? <Text>Some dependency dates cannot be trusted yet. Review the chain in Blast.</Text> : null}
         {tab === 'readiness' ? <Stack space="space.050">
@@ -173,15 +172,17 @@ export function AdvisorPanel({ visible, sourcePanel, graph, blast, history, evid
       ) : null}
       {rovoStatus === 'Ready' ? (
         <Stack space="space.050">
-          <Label labelFor="release-agent-question">Ask Release Verdict Agent (optional)</Label>
+          <Label labelFor="release-agent-question">Draft question for Rovo (optional)</Label>
           <TextArea id="release-agent-question" name="release-agent-question" value={question}
             maxLength={800} onChange={(event) => setQuestion(event.target.value)} />
-          <Text>{question.length}/800 characters</Text>
+          <Text>{question.length}/800 characters. Opening Rovo does not send this draft.</Text>
+          <Text>Suggested read-only question: {suggestedQuestion}</Text>
+          <Text>Review the draft, then type or paste the question into Rovo Chat yourself.</Text>
         </Stack>
       ) : null}
       <Inline space="space.100" shouldWrap>
         <Button appearance="primary" isDisabled={rovoStatus !== 'Ready' || opening} onClick={open}>
-          {opening ? 'Opening Rovo Chat…' : 'Open Release Verdict Agent'}
+          {opening ? 'Opening Rovo Chat without a prompt…' : 'Open Rovo Chat (no prompt sent)'}
         </Button>
         <Button appearance="subtle" onClick={onOpenCourtroom}>Review Courtroom evidence</Button>
       </Inline>

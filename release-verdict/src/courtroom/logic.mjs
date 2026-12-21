@@ -1,5 +1,180 @@
 import { countLabel } from '../text.mjs';
 import { buildScheduleCompressionPlan, rankStoriesByImpact } from '../blast-radius/graph.mjs';
+import { blastImpactSummary } from '../dashboard/presentation.mjs';
+
+// These are the persisted values used by existing managed verdict pages. Keep
+// them separate from their labels so older pages remain readable and updatable.
+const allowedVerdicts = new Set(['Approve Release', 'Delay Release', 'Ship with Conditions']);
+const verdictLabels = {
+  'Approve Release': 'Ship',
+  'Delay Release': "Don't Ship — Delay",
+  'Ship with Conditions': 'Ship with Conditions',
+};
+
+export function verdictDecisionLabel(value) {
+  return verdictLabels[value] || value;
+}
+
+function weekdayLabel(value) {
+  const weekday = String(value || '').toLowerCase();
+  return weekday ? weekday[0].toUpperCase() + weekday.slice(1) : '';
+}
+
+/**
+ * A free-form typo such as "dely to monday" must never become a saved delay
+ * target. Delays are constrained to an ISO date or a named day, then shown in
+ * the server-built preview before any page is written.
+ */
+export function normalizeVerdictTarget(value, verdict) {
+  if (typeof value !== 'string' || value.length > 120) {
+    throw new Error('Target date or conditions must be 120 characters or fewer.');
+  }
+  const target = value.trim().replace(/\s+/g, ' ');
+  if (!target) return 'Not specified';
+  if (verdict !== 'Delay Release') return target;
+
+  const weekday = /^(?:delay\s+to\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i.exec(target);
+  if (weekday) return `Delay to ${weekdayLabel(weekday[1])}`;
+  const iso = /^(?:delay\s+to\s+)?(\d{4}-\d{2}-\d{2})$/i.exec(target);
+  if (iso) return `Delay to ${iso[1]}`;
+  throw new Error('For a Delay decision, enter “Delay to Monday” or an ISO date such as 2026-12-22.');
+}
+
+function historicalEvidenceIdentity(finding) {
+  return `${finding.source || 'UNKNOWN'}:${finding.id || finding.url || finding.title || ''}:${finding.severity || ''}`;
+}
+
+/**
+ * The saved page names every selected release issue plus every active blocker.
+ * An external blocker is explicitly marked rather than silently omitted.
+ */
+export function verdictSnapshotIssues(snapshot, cases = snapshot?.cases) {
+  const nodes = Array.isArray(snapshot?.graph?.nodes) ? snapshot.graph.nodes : [];
+  const nodeByKey = new Map(nodes.map((issue) => [issue.key, issue]));
+  const selected = nodes.filter((issue) => issue.inRelease).map((issue) => ({
+    key: issue.key,
+    summary: issue.summary || issue.key,
+    scope: 'Selected release issue',
+    linkable: true,
+  }));
+  const listed = new Map(selected.map((issue) => [issue.key, issue]));
+
+  for (const blocker of cases?.blockers || []) {
+    const key = String(blocker?.key || '').trim();
+    if (!key) continue;
+    const blocks = (blocker.blocks || []).filter(Boolean).join(', ');
+    const existing = listed.get(key);
+    if (existing) {
+      existing.scope = `Selected release issue; active blocker${blocks ? ` of ${blocks}` : ''}`;
+      continue;
+    }
+    const issue = nodeByKey.get(key);
+    if (issue) {
+      const external = {
+        key,
+        summary: issue.summary || blocker.summary || key,
+        scope: `Outside selected release; active blocker${blocks ? ` of ${blocks}` : ''}`,
+        linkable: true,
+      };
+      selected.push(external);
+      listed.set(key, external);
+    } else {
+      // Preserve an unreadable blocker as an explicit exclusion. This is more
+      // honest than implying it belongs to the release or dropping the risk.
+      const excluded = {
+        key,
+        summary: blocker.summary || 'Jira issue details unavailable',
+        scope: `Excluded from selected release list: active blocker could not be read in the live Jira graph${blocks ? `; blocks ${blocks}` : ''}`,
+        linkable: false,
+      };
+      selected.push(excluded);
+      listed.set(key, excluded);
+    }
+  }
+  return selected;
+}
+
+function recordFingerprintInput(record) {
+  return {
+    projectKey: record.projectKey,
+    fixVersion: record.fixVersion,
+    spaceKey: record.spaceKey,
+    decision: record.decision,
+    targetDate: record.targetDate,
+    rationale: record.rationale,
+    reviewerContext: record.reviewerContext,
+    counts: record.counts,
+    impactSummary: record.impactSummary,
+    recommendation: record.recommendation,
+    issues: record.issues.map(({ key, summary, scope, linkable }) => ({ key, summary, scope, linkable })),
+    evidence: record.evidence,
+  };
+}
+
+/**
+ * Builds the only record a new Confluence verdict may persist. Its
+ * count-bearing rationale is generated from the exact Courtroom snapshot; a
+ * reviewer can add context but cannot replace live counts with prose.
+ */
+export function buildVerdictSnapshotRecord(snapshot, input = {}) {
+  const cases = snapshot?.cases || buildCourtroomCases(snapshot);
+  const verdict = input.verdict || cases.actionPlan?.recommendedVerdict;
+  if (!allowedVerdicts.has(verdict)) throw new Error('Choose a valid release verdict.');
+  const recommendedVerdict = cases.actionPlan?.recommendedVerdict;
+  if (!allowedVerdicts.has(recommendedVerdict)) throw new Error('Courtroom could not determine a release recommendation.');
+  const overridesRecommendation = verdict !== recommendedVerdict;
+  if (overridesRecommendation && input.overrideRecommendation !== true) {
+    throw new Error(`The selected decision differs from the Courtroom recommendation (${verdictDecisionLabel(recommendedVerdict)}). Review an explicit override before saving.`);
+  }
+  const targetDate = normalizeVerdictTarget(input.targetDate || '', verdict);
+  const reviewerContext = typeof input.rationale === 'string' ? input.rationale.trim() : '';
+  if (reviewerContext.length > 2000) throw new Error('Reviewer context must be 2000 characters or fewer.');
+  const spaceKey = normalizeSpaceKey(input.spaceKey);
+  if (!validSpaceKey(spaceKey)) throw new Error('Choose a valid Confluence space.');
+
+  const counts = {
+    doneCount: cases.doneCount,
+    releaseCount: cases.releaseCount,
+    blockerCount: cases.blockers.length,
+    highRiskCount: cases.highRiskCount,
+  };
+  const rationale = `Live snapshot: ${counts.doneCount}/${counts.releaseCount} Done; ${countLabel(counts.blockerCount, 'active blocker')}; ${countLabel(counts.highRiskCount, 'high-risk historical match', 'high-risk historical matches')}.`;
+  const evidence = [
+    ...(snapshot.history?.jiraFindings || []),
+    ...(snapshot.history?.confluenceFindings || []),
+  ].filter((finding) => finding.severity === 'HIGH')
+    .map(historicalEvidenceIdentity)
+    .sort();
+  const record = {
+    contract: 'ReleaseVerdictSnapshot/v1',
+    projectKey: cases.projectKey,
+    fixVersion: cases.fixVersion,
+    spaceKey,
+    decision: {
+      value: verdict,
+      label: verdictDecisionLabel(verdict),
+      recommendedValue: recommendedVerdict,
+      recommendedLabel: verdictDecisionLabel(recommendedVerdict),
+      overridesRecommendation,
+    },
+    targetDate,
+    rationale,
+    reviewerContext,
+    counts,
+    impactSummary: blastImpactSummary(snapshot.blast?.findings),
+    recommendation: cases.actionPlan.oneLineRecommendation,
+    issues: verdictSnapshotIssues(snapshot, cases),
+    evidence,
+  };
+  return { ...record, fingerprint: JSON.stringify(recordFingerprintInput(record)) };
+}
+
+export function assertReviewedVerdictSnapshot(reviewed, current) {
+  if (reviewed?.contract !== 'ReleaseVerdictSnapshot/v1'
+    || reviewed?.fingerprint !== current?.fingerprint) {
+    throw new Error('The live verdict evidence or reviewed decision changed. Refresh the preview before confirming.');
+  }
+}
 
 export function buildCourtroomCases(snapshot) {
   const releaseItems = snapshot.graph.nodes.filter((issue) => issue.inRelease);

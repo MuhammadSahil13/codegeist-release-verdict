@@ -5,7 +5,7 @@ import { buildCourtroomCases, historicalFindingsForCourtroom } from '../courtroo
 import { collectReleaseHistoricalRisk, getSavedReleaseVerdict } from '../dashboard/service';
 import { historyCoverage, scanAgentHistory, prioritizeHistoricalIssueKeys } from '../dashboard/history.mjs';
 import { scanGhostHistory } from '@codegeist/ghost-core';
-import { assignedBlastOwners, affectedOwnerTeamLabels, projectedShipDate } from '../dashboard/presentation.mjs';
+import { assignedBlastOwners, affectedOwnerTeamLabels, blastImpactSummary, projectedShipDate } from '../dashboard/presentation.mjs';
 import { uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
 const inputOf = (payload) => payload?.payload || payload || {};
@@ -121,6 +121,7 @@ export async function getBlastRadiusAction(payload = {}, context = {}) {
       selectedIssue: item ? { key, url: issueLink(graph.siteUrl, key), chain: shown.items.find((entry) => entry.key === key)?.chain || [] } : null,
       lateCount: impact.lateIssues.length, blockerCount: impact.activeBlockers.length,
       impactedCount: impact.blockedItems.length, bufferedCount: impact.bufferedItems.length,
+      impactSummary: blastImpactSummary(impact),
       blockers: impact.activeBlockers.slice(0, 12).map(attachLink),
       impacted: impact.blockedItems.slice(0, 12).map(attachLink),
       impactedDetailsShown: Math.min(12, impact.blockedItems.length),
@@ -240,6 +241,7 @@ async function releaseEvidence(payload, context) {
     blockers: blast.findings.activeBlockers.map((item) => ({ ...item, url: issueLink(graph.siteUrl, item.key) })),
     impactedCount: blast.findings.blockedItems.length,
     bufferedCount: blast.findings.bufferedItems.length,
+    impactSummary: blastImpactSummary(blast.findings),
     shipEvidence: cases.shipCase, waitEvidence: cases.dontShipCase,
     nextStep: partial.length
       ? 'Review the missing evidence before making a ship decision.'

@@ -3,6 +3,7 @@ import {
   evaluateHistoricalEntry,
   extractAdfText,
   extractKeywords,
+  isGhostOwnedVerdictPage,
   isHistoricalIssueExcluded,
   isLowRelevanceConfluencePage,
   normalizeSearchTerms,
@@ -208,7 +209,10 @@ async function searchConfluencePages(keywords, siteUrl, forgeClient, upstream = 
   for (const item of [...searches[1].rows, ...searches[0].rows]) {
     const content = item.content || {};
     const title = item.title || content.title || 'Untitled Page';
-    if (isLowRelevanceConfluencePage(title)) continue;
+    // Release Verdict pages are generated from this app's own current-risk
+    // snapshot. They are useful saved records, not independent historical
+    // evidence, so including them would make a verdict reinforce itself.
+    if (isLowRelevanceConfluencePage(title) || isGhostOwnedVerdictPage(title)) continue;
     const id = content.id || title;
     if (findings.has(id)) continue;
     const excerpt = completeExcerpt(stripHtml(item.excerpt || ''));
