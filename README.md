@@ -17,7 +17,7 @@ Judges should install the integrated `release-verdict/` app only. The standalone
 - Scans Jira and Confluence history for risk signals and displays source links and mitigation notes. Historical matches are evidence to review, not proof that the current work is affected.
 - Builds a two-sided release brief and saves the chosen verdict, rationale, and evidence snapshot to an accessible Confluence space.
 - Can seed a marked Shopping App v2.0 scenario of Jira issues, dependencies, and Confluence pages. It reuses existing records carrying its scenario markers.
-- Exposes read-only `check_release_readiness` and `get_historical_risks` Rovo MCP tools.
+- Configures four read-only Rovo MCP tools (release readiness, past risks, sprint ranking, and story matching) and one Jira write tool (start or update a story).
 
 Teamwork Graph enrichment is implemented with current-user authorization and granular read scopes. It adds related Jira work items, linked Confluence pages/contributors, and affected teams where available; empty or failed lookups remain visibly partial while Jira/Confluence REST findings are retained. A live KAN check for KAN-4 returned related work items KAN-8 and KAN-11 and a Confluence page contributor. Release history scans all selected issues in bounded batches, shows progress, and caches per-issue results for the current selection; partial warnings appear only for failed scans or evidence sources. Jira has no app-supplied test or QA result data; the seeder creates sample records only when explicitly activated.
 
@@ -30,7 +30,7 @@ Teamwork Graph enrichment is implemented with current-user authorization and gra
 5. Open **Ghost** to review Jira and Confluence findings on the selected release issues. Historical matches are evidence to review, not proof that the current work is affected. Open Ghost directly on a ticket to scan that ticket.
 6. Open **Court** to choose a decision and save the evidence and rationale to a Confluence space.
 7. Open **Tools** to seed Shopping App v2.0 on a test project. The tool reuses marked issues/pages on repeat runs; it does not overwrite existing user content.
-8. Rovo MCP exposes the two read-only tools. External MCP access is disabled by default; a site or org administrator must enable the tools for each app installation in Atlassian Administration.
+8. External MCP access is disabled by default. A site or org administrator must enable it per installation in Atlassian Administration. Use the read-only readiness check first; do not enable or run Jira write tools without approval.
 
 ## Development
 

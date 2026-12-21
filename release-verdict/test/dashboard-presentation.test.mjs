@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  affectedOwnerTeamLabels,
   dashboardVersionSelection,
   releaseFeedState,
 } from '../src/dashboard/presentation.mjs';
@@ -57,4 +58,18 @@ test('incomplete graph or history data cannot be presented as an empty feed', ()
     graphPartial: false,
     dataUnavailable: true,
   }), 'unavailable');
+});
+
+test('team labels render only memberships verified for the affected account IDs', () => {
+  const visible = [{ ownerId: 'a', name: 'Sam' }, { ownerId: 'b', name: 'Sam' }, { name: 'Unassigned' }];
+  const enriched = [
+    { ownerId: 'a', teams: [{ name: 'Payments' }, { name: 'Payments' }, { name: ' ' }] },
+    { ownerId: 'b', teams: [] },
+    { ownerId: 'not-in-this-view', teams: [{ name: 'Unrelated team' }] },
+    { teams: [{ name: 'Do not infer a membership' }] },
+  ];
+  assert.deepEqual(affectedOwnerTeamLabels(visible, enriched), [
+    { ownerId: 'a', name: 'Sam', teams: ['Payments'] },
+  ]);
+  assert.deepEqual(affectedOwnerTeamLabels(visible, []), []);
 });

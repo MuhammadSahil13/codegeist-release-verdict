@@ -104,3 +104,13 @@ export function blastCountLabels(findings) {
     owners: countLabel(findings?.affectedOwners?.length || 0, 'affected owner'),
   };
 }
+
+/** Join live Graph memberships to the displayed owners by account ID, never by name. */
+export function affectedOwnerTeamLabels(affectedOwners = [], enrichedOwners = []) {
+  const byId = new Map(enrichedOwners.filter((owner) => owner.ownerId).map((owner) => [owner.ownerId, owner.teams]));
+  return affectedOwners.flatMap((owner) => {
+    const teams = [...new Set((byId.get(owner.ownerId) ?? [])
+      .map((team) => team.name?.trim()).filter(Boolean))];
+    return teams.length ? [{ ownerId: owner.ownerId, name: owner.name, teams }] : [];
+  });
+}

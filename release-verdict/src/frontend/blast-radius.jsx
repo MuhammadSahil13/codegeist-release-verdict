@@ -9,6 +9,7 @@ import {
   summarizeSimulationTradeoff,
 } from '../blast-radius/graph.mjs';
 import { dependencyGraphWarning } from '../dashboard/history.mjs';
+import { affectedOwnerTeamLabels } from '../dashboard/presentation.mjs';
 import { EvidenceNotice } from './evidence';
 import { countLabel } from '../text.mjs';
 
@@ -207,6 +208,7 @@ export function BlastRadiusPanel({
   const topBlocker = shown?.findings.activeBlockers?.[0] || shown?.findings.lateIssues?.[0] || null;
   const downstreamCount = (shown?.findings.blockedItems.length || 0) + (shown?.findings.bufferedItems.length || 0);
   const ownerNames = (shown?.findings.affectedOwners || []).map((owner) => owner.name);
+  const teamLabels = affectedOwnerTeamLabels(shown?.findings.affectedOwners, data?.teamworkGraph?.owners);
   const shipStatusAtRisk = Boolean(
     shown && (shown.findings.activeBlockers.length || shown.findings.blockedItems.length || shown.findings.bufferedItems.length),
   );
@@ -466,14 +468,20 @@ export function BlastRadiusPanel({
           {data.teamworkGraph && shown.findings.affectedOwners.length ? (
             <SectionMessage
               appearance={data.teamworkGraph.failed ? 'warning' : 'information'}
-              title={data.teamworkGraph.status === 'ready'
-                ? 'Affected teams enriched from Teamwork Graph'
-                : 'Team enrichment unavailable from Teamwork Graph'}
+              title={teamLabels.length
+                ? 'Teams for affected Jira assignees'
+                : data.teamworkGraph.failed
+                  ? 'Could not check all team memberships'
+                  : 'No visible teams for the affected Jira assignees'}
             >
+              {teamLabels.map((owner) => (
+                <Text key={owner.ownerId}>{owner.name}: {owner.teams.join(', ')}</Text>
+              ))}
               <Text>
-                {data.teamworkGraph.status === 'ready'
-                  ? `${countLabel(data.teamworkGraph.sourceCount, 'team relationship')} loaded.`
-                  : `${data.teamworkGraph.reason || 'No team data was returned.'} Owners above come from Jira assignees and the domino chain is unaffected.`}
+                {data.teamworkGraph.status !== 'ready' && data.teamworkGraph.reason
+                  ? `${data.teamworkGraph.reason} `
+                  : ''}
+                Jira assignees and the dependency chain are shown even when team data is missing.
               </Text>
             </SectionMessage>
           ) : null}

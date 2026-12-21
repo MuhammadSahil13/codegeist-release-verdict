@@ -785,8 +785,8 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
       <SectionMessage appearance="information" title="Sprint-aware & write-capable MCP tools">
         <Text>
           Rovo MCP exposes check-release-readiness, get-historical-risks, get-priority-sprint-stories,
-          match-active-story, and start-or-update-story. Enable third-party MCP tools per installation
-          in Atlassian Administration before IDE clients connect.
+          and match-active-story (read-only), plus start-or-update-story (writes to Jira).
+          An admin must enable external access for this installation before IDE clients can connect.
         </Text>
       </SectionMessage>
       {graph?.computedAt ? (
@@ -1086,7 +1086,7 @@ function Dashboard() {
     ghost: historicalStatus(historicalRisk, historyLoading, evidence),
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),
     'judge-tools': graph
-      ? `Seeder and 2 read-only MCP tools ready · ${releaseCount} live issues`
+      ? `Seeder available · 5 MCP tools configured (4 read, 1 write) · ${releaseCount} live issues`
       : 'Waiting for live Jira data',
   };
 
