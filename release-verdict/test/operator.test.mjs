@@ -19,7 +19,16 @@ test('operator trace reflects loading, incomplete evidence and a real saved page
   assert.equal(waiting.finished, false);
   assert.ok(waiting.steps.every((step) => step.state === 'Checking'));
   const graph = { partial: false }, blast = { cycles: [] };
-  const completed = operatorTrace({ graph, blast, verdict, evidence: { state: 'complete', coverageLabel: '20/20 scanned' } });
+  const unknown = operatorTrace({ graph, blast, verdict, evidence: { state: 'complete', isComplete: true } });
+  assert.equal(unknown.finished, true);
+  assert.equal(unknown.partial, true);
+  assert.match(unknown.gaps[0], /decision or counts could not be verified/);
+  const matchedVerdict = { ...verdict, decision: { label: 'Ship' },
+    snapshot: { doneCount: 20, releaseCount: 20, blockerCount: 0, highRiskCount: 0 } };
+  const live = { doneCount: 20, releaseCount: 20, blockers: [], highRiskCount: 0,
+    actionPlan: { recommendedVerdict: 'Approve Release' } };
+  const completed = operatorTrace({ graph, blast, verdict: matchedVerdict, quickCases: live,
+    evidence: { state: 'complete', isComplete: true, coverageLabel: '20/20 scanned' } });
   assert.equal(completed.finished, true);
   assert.equal(completed.partial, false);
   assert.deepEqual(completed.steps.map((step) => step.state), ['Checked', 'Checked', 'Found']);

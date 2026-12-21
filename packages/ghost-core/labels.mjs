@@ -173,7 +173,7 @@ export function pastRiskTicketRows(scans = [], currentIssueKeys = []) {
       if (!releaseLinks.has(key)) releaseLinks.set(key, { ...entry, key });
     };
     for (const entry of scan.currentReleaseLinks || []) {
-      if (!selected.size || selected.has(jiraKey(entry))) rememberCurrent(entry);
+      if (entry.scope === 'active' || entry.scope === 'linked' || !selected.size || selected.has(jiraKey(entry))) rememberCurrent(entry);
     }
     const historicalSources = uniqueReleaseFindings([scan]).flatMap((finding) => {
       for (const item of finding.teamworkGraph?.relatedJiraWorkItems || []) {

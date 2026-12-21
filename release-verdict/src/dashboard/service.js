@@ -5,7 +5,7 @@ import {
   unavailableHistoricalRiskContract,
 } from '../contracts/historical-risk.mjs';
 import { historicalRiskBatchSize } from './history.mjs';
-import { isScopedVerdictTitle } from './presentation.mjs';
+import { isScopedVerdictTitle, savedVerdictDetails } from './presentation.mjs';
 
 const isIssueKey = (value) => typeof value === 'string'
   && /^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(value);
@@ -75,34 +75,6 @@ function pageUrl(webui, siteUrl) {
   if (!webui) return '';
   if (webui.startsWith('http')) return webui;
   return `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`;
-}
-
-const decodeStorageText = (value) => String(value || '')
-  .replace(/&amp;/g, '&')
-  .replace(/&lt;/g, '<')
-  .replace(/&gt;/g, '>')
-  .replace(/&quot;/g, '"')
-  .replace(/&#39;|&apos;/g, "'")
-  .trim();
-
-function storageField(body, label) {
-  const match = new RegExp(`<p><strong>${label}:</strong>\\s*([^<]*)<\\/p>`, 'i').exec(body || '');
-  return match ? decodeStorageText(match[1]) : '';
-}
-
-function savedVerdictDetails(body) {
-  const decisionLabel = storageField(body, 'Decision');
-  const snapshot = storageField(body, 'Snapshot');
-  const impactSummary = storageField(body, 'Dependency impact');
-  const counts = /^(\d+) of (\d+) issues? Done; (\d+) active blockers?; (\d+) high-risk historical matches?\.$/.exec(snapshot);
-  return {
-    decision: decisionLabel ? { label: decisionLabel } : null,
-    snapshot: counts ? {
-      doneCount: Number(counts[1]), releaseCount: Number(counts[2]),
-      blockerCount: Number(counts[3]), highRiskCount: Number(counts[4]),
-    } : null,
-    impactSummary,
-  };
 }
 
 export async function getSavedReleaseVerdict({ projectKey, fixVersion, siteUrl = '' }) {

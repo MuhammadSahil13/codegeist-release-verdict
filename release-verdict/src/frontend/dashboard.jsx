@@ -37,6 +37,7 @@ import {
   blastImpactSummary,
   blastStoryRisk,
   cleanEvidenceSnippet,
+  compareSavedVerdict,
   releaseStoryRows,
   scopedIssueText,
   dashboardVersionSelection,
@@ -378,10 +379,10 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence, releaseIssu
               {mitigation?.note ? <Text>Mitigation note: {mitigation.note}</Text> : null}
               {scan.currentReleaseLinks.length ? (
                 <Stack space="space.050">
-                  <Text>Current-release links (not historical evidence)</Text>
+                  <Text>Current Jira work (not historical evidence)</Text>
                   {scan.currentReleaseLinks.map((item) => (
                     <Link key={item.key} href={item.url || siteUrl + '/browse/' + encodeURIComponent(item.key)} openNewTab>
-                      {item.key}: {item.title || item.summary || item.key}{item.relation ? ' · ' + item.relation : ''}
+                      {item.key}: {item.title || item.summary || item.key}{item.relation ? ' · ' + item.relation : ''}{item.status ? ' · ' + item.status : ''}
                     </Link>
                   ))}
                 </Stack>
@@ -404,7 +405,7 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence, releaseIssu
                   </Text>
                   {!isDuplicateTitleSnippet(finding.title, finding.snippet) ? (
                     <Tooltip content={finding.fullSnippet || finding.snippet}>
-                      <Text>{finding.snippet}</Text>
+                      <Text>{cleanEvidenceSnippet(finding.snippet)}</Text>
                     </Tooltip>
                   ) : null}
                   {finding.contactName ? (
@@ -624,13 +625,7 @@ function CourtroomPanel({
   const dontShipCase = snapshot?.cases?.dontShipCase || [];
   const historicalFindings = [...history.jiraFindings, ...history.confluenceFindings];
   const historicalGroups = groupConfluenceEvidence(historicalFindings);
-  const savedCounts = verdict?.snapshot;
-  const liveCounts = snapshot ? {
-    doneCount: snapshot.cases.doneCount, releaseCount: snapshot.cases.releaseCount,
-    blockerCount: snapshot.cases.blockers.length, highRiskCount: snapshot.cases.highRiskCount,
-  } : null;
-  const snapshotMismatch = savedCounts && liveCounts
-    && Object.keys(liveCounts).some((key) => savedCounts[key] !== liveCounts[key]);
+  const comparison = compareSavedVerdict(verdict, snapshot?.cases, evidence?.isComplete);
 
   return (
     <Stack space="space.150">
@@ -660,11 +655,15 @@ function CourtroomPanel({
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
-      {snapshotMismatch ? (
-        <SectionMessage appearance="warning" title="Saved verdict differs from live Courtroom evidence">
-          <Text>Saved: {savedCounts.doneCount}/{savedCounts.releaseCount} Done; {savedCounts.blockerCount} active blockers; {savedCounts.highRiskCount} high-risk historical matches.</Text>
-          <Text>Live: {liveCounts.doneCount}/{liveCounts.releaseCount} Done; {liveCounts.blockerCount} active blockers; {liveCounts.highRiskCount} high-risk historical matches.</Text>
-          <Text>The saved verdict remains unchanged. Review the live evidence before deciding whether to publish again.</Text>
+      {comparison ? (
+        <SectionMessage appearance="warning" title={comparison.title}>
+          {comparison.savedCounts ? (
+            <Stack space="space.050">
+              <Text>Saved: {comparison.savedDecision}; {comparison.savedCounts.doneCount}/{comparison.savedCounts.releaseCount} Done; {comparison.savedCounts.blockerCount} blockers; {comparison.savedCounts.highRiskCount} high-risk sources.</Text>
+              <Text>Live: {comparison.liveDecision}; {comparison.liveCounts.doneCount}/{comparison.liveCounts.releaseCount} Done; {comparison.liveCounts.blockerCount} blockers; {comparison.liveCounts.highRiskCount} high-risk sources.</Text>
+            </Stack>
+          ) : null}
+          <Text>{comparison.detail}</Text>
         </SectionMessage>
       ) : null}
       {snapshot ? (
@@ -842,7 +841,7 @@ function CourtroomPanel({
                     <Lozenge appearance={riskAppearance(finding.severity)}>{finding.severity}</Lozenge>
                     {!isDuplicateTitleSnippet(finding.title, finding.snippet) ? (
                       <Tooltip content={finding.fullSnippet || finding.snippet}>
-                        <Text>{finding.snippet}</Text>
+                        <Text>{cleanEvidenceSnippet(finding.snippet)}</Text>
                       </Tooltip>
                     ) : null}
                   </Inline>

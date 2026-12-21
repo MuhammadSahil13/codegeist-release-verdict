@@ -202,9 +202,9 @@ const App = () => {
 
       {data.currentReleaseLinks?.length ? (
         <Stack space="space.075">
-          <Heading size="xsmall">Current linked Jira work (not historical evidence)</Heading>
+          <Heading size="xsmall">Current Jira work (not historical evidence)</Heading>
           {[...new Map(data.currentReleaseLinks.map((item) => [item.key, item])).values()].map((item) => (
-            <Link key={item.key} href={item.url} openNewTab>{item.key}: {item.title} · {item.relation}</Link>
+            <Link key={item.key} href={item.url} openNewTab>{item.key}: {item.title} · {item.relation}{item.status ? ' · ' + item.status : ''}</Link>
           ))}
         </Stack>
       ) : null}

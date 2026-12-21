@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanEvidenceSnippet, isScopedVerdictTitle, releaseStoryRows, scopedIssueText } from '../src/dashboard/presentation.mjs';
+import { cleanEvidenceSnippet, compareSavedVerdict, savedVerdictDetails, isScopedVerdictTitle, releaseStoryRows, scopedIssueText } from '../src/dashboard/presentation.mjs';
 import { operatorTrace } from '../src/dashboard/operator.mjs';
 import { dashboardHistoricalIssueKeys, scanHistoricalIssuesInBatches } from '../src/dashboard/history.mjs';
 
@@ -52,4 +52,24 @@ test('a capped scan stops waiting on an unresponsive batch', async () => {
     cache, scanIssue: () => new Promise(() => {}), maxDurationMs: 15,
   });
   assert.deepEqual(results.map(({ issueKey }) => issueKey), ['PLAT-1']);
+});
+
+
+test('a saved snapshot with one historical match parses despite Confluence markup', () => {
+  const saved = savedVerdictDetails('<p class="published"><strong>Decision:</strong> <span>Ship with Conditions</span></p>'
+    + '<p><strong>Snapshot:</strong>&nbsp;0 of 18 issues Done; 2 active blockers; <span>1 high-risk historical match.</span></p>'
+    + '<p><strong>Target date or conditions:</strong> dely to monday</p>');
+  assert.equal(saved.decision.label, 'Ship with Conditions');
+  assert.equal(saved.targetDate, 'dely to monday');
+  assert.deepEqual(saved.snapshot, { doneCount: 0, releaseCount: 18, blockerCount: 2, highRiskCount: 1 });
+});
+
+test('saved verdict comparison detects decision drift even if all counts match', () => {
+  const saved = { status: 'saved', url: 'https://example.com/wiki/pages/1', decision: { label: 'Ship with Conditions' },
+    snapshot: { doneCount: 0, releaseCount: 18, blockerCount: 2, highRiskCount: 1 } };
+  const current = { doneCount: 0, releaseCount: 18, blockers: [{}, {}], highRiskCount: 1,
+    actionPlan: { recommendedVerdict: 'Delay Release' } };
+  assert.match(compareSavedVerdict(saved, current, true).title, /differs/);
+  assert.match(compareSavedVerdict({ ...saved, snapshot: null }, current, true).title, /could not be compared/);
+  assert.equal(compareSavedVerdict({ ...saved, decision: { label: 'Don’t Ship — Delay' } }, current, true), null);
 });

@@ -62,3 +62,31 @@ test('announcement is not high risk on generic launch gating and a shared paymen
   assert.notEqual(result.riskLevel, 'HIGH');
   assert.equal(result.findings.some((finding) => finding.severity === 'HIGH'), false);
 });
+
+test('open Jira matches outside the fixVersion remain current and cannot establish history', async () => {
+  const { forge, issueData } = fixture('Checkout payment integration test', 'Payment idempotency retries and duplicate charge checks.');
+  const issue = (key, category, versionName) => ({
+    key,
+    fields: {
+      summary: 'Payment checkout incident after duplicate charge',
+      description: 'A payment retry charged the customer twice and required a rollback.',
+      status: { name: category === 'done' ? 'Closed' : 'In Progress', statusCategory: { key: category } },
+      fixVersions: [{ id: '99', name: versionName }],
+    },
+  });
+  const activeLink = issue('SHOP-11', 'indeterminate', 'Outside v1');
+  issueData.fields.issuelinks = [{ type: { inward: 'is blocked by' }, inwardIssue: activeLink }];
+  const viewer = forge.api.asUser();
+  const client = { ...forge, api: { asUser: () => ({
+    ...viewer, requestJira: async (path, options) => path.includes('/search/jql')
+      ? { ok: true, json: async () => ({ issues: [activeLink, issue('SHOP-15', 'new', 'Outside v1'), issue('SHOP-16', 'done', 'Previous v1')] }) }
+      : viewer.requestJira(path, options),
+  }) } };
+  const result = await scanGhostHistory(issueData.key, 'https://test.atlassian.net', { ...client, issueData });
+  assert.equal(result.riskLevel, 'HIGH');
+  assert.ok(result.findings.some((finding) => finding.id === '3' && finding.severity === 'HIGH'));
+  assert.deepEqual(result.findings.filter(({ source }) => source === 'JIRA').map(({ id }) => id), ['SHOP-16']);
+  assert.deepEqual(result.currentReleaseLinks.map(({ key, scope, status }) => [key, scope, status]), [
+    ['SHOP-11', 'linked', 'In Progress'], ['SHOP-15', 'active', 'In Progress'],
+  ]);
+});

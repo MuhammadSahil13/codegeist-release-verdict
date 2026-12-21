@@ -87,6 +87,14 @@ export async function readIssue(issueKey, forgeClient) {
   };
 }
 
+function isCompletedJiraRecord(fields) {
+  const category = String(fields?.status?.statusCategory?.key || '').trim().toLowerCase();
+  if (category && category !== 'undefined') return category === 'done';
+  const legacyStatus = String(fields?.status?.name || '').trim();
+  if (legacyStatus) return /^(done|closed|resolved|completed)$/i.test(legacyStatus);
+  return Boolean(fields?.resolution?.id || fields?.resolution?.name);
+}
+
 async function searchPastJiraIssues({
   api,
   route,
@@ -128,6 +136,7 @@ async function searchPastJiraIssues({
 
   const data = await response.json();
   const findings = [];
+  const currentJiraWork = [];
   const fixVersionIds = currentFixVersions.map((version) => version.id).filter(Boolean);
   const fixVersionNames = [
     ...currentFixVersions.map((version) => version.name),
@@ -152,6 +161,17 @@ async function searchPastJiraIssues({
     // Historical risk is not generic issue similarity: a Jira candidate needs
     // corroborating terms and evidence of a prior problem.
     if (!analysis || analysis.severity === 'LOW' || analysis.matchedKeywords.length < 2) continue;
+    if (!isCompletedJiraRecord(fields)) {
+      if (isIssueKey(item.key) && currentJiraWork.length < 5) currentJiraWork.push({
+        key: item.key,
+        title: summary || item.key,
+        status: fields.status?.name || '',
+        scope: 'active',
+        relation: 'Matching current work',
+        url: (siteUrl || '') + '/browse/' + encodeURIComponent(item.key),
+      });
+      continue;
+    }
     const contactName = fields.assignee?.displayName || fields.reporter?.displayName || '';
     const contactRole = fields.assignee?.displayName ? 'Assignee' : fields.reporter?.displayName ? 'Reporter' : '';
     findings.push({
@@ -172,7 +192,7 @@ async function searchPastJiraIssues({
       updatedAt: fields.updated || null,
     });
   }
-  return { findings: findings.sort(findingOrder).slice(0, 5), status: 'ok', query: jql };
+  return { findings: findings.sort(findingOrder).slice(0, 5), currentJiraWork, status: 'ok', query: jql };
 }
 
 async function searchConfluencePages(keywords, siteUrl, forgeClient, upstream = []) {
@@ -309,6 +329,7 @@ export async function searchHistoricalRecords(input, forgeClient) {
   return {
     keywords: terms,
     query: jiraHistory.query,
+    currentJiraWork: jiraHistory.currentJiraWork || [],
     findings,
     jiraStatus: jiraHistory.status,
     confluenceStatus: confluenceHistory.status,
@@ -383,6 +404,16 @@ export async function scanGhostHistory(issueKey, siteUrl = '', options = {}) {
     const words = extractKeywords(inwardIssue.fields?.summary, '');
     return words.length >= 2 ? [{ key: inwardIssue.key, keywords: words }] : [];
   }).slice(0, 3);
+  const currentReleaseLinks = (fields.issuelinks || []).flatMap(({ inwardIssue, outwardIssue, type }) =>
+    [[inwardIssue, type?.inward], [outwardIssue, type?.outward]].flatMap(([linked, relation]) =>
+      isIssueKey(linked?.key) ? [{
+        key: linked.key,
+        title: linked.fields?.summary || linked.key,
+        relation: relation || 'Linked work',
+        scope: 'linked',
+        status: linked.fields?.status?.name || '',
+        url: (siteUrl || '') + '/browse/' + encodeURIComponent(linked.key),
+      }] : []));
   const [history, mitigation] = await Promise.all([
     searchHistoricalRecords({
       projectKey,
@@ -391,19 +422,11 @@ export async function scanGhostHistory(issueKey, siteUrl = '', options = {}) {
       siteUrl,
       currentFixVersions: fields.fixVersions || [],
       upstream,
-      excludedIssueKeys,
+      excludedIssueKeys: [...excludedIssueKeys, ...currentReleaseLinks.map((item) => item.key)],
       excludedFixVersionNames,
     }, forgeClient),
     readMitigation(issueKey, forgeClient),
   ]);
-  const currentReleaseLinks = (fields.issuelinks || []).flatMap(({ inwardIssue, outwardIssue, type }) =>
-    [[inwardIssue, type?.inward], [outwardIssue, type?.outward]].flatMap(([linked, relation]) =>
-      isIssueKey(linked?.key) ? [{
-        key: linked.key,
-        title: linked.fields?.summary || linked.key,
-        relation: relation || 'Linked work',
-        url: (siteUrl || '') + '/browse/' + encodeURIComponent(linked.key),
-      }] : []));
   const allFindings = history.findings;
   const headline = allFindings.length
     ? `${countLabel(allFindings.length, 'related past issue or doc', 'related past issues or docs')} found — review below before shipping.`
@@ -427,7 +450,7 @@ export async function scanGhostHistory(issueKey, siteUrl = '', options = {}) {
     riskLevel: history.riskLevel,
     headline,
     findings: allFindings,
-    currentReleaseLinks,
+    currentReleaseLinks: [...currentReleaseLinks, ...history.currentJiraWork],
     findingsCount: allFindings.length,
     jiraStatus: history.jiraStatus,
     confluenceStatus: history.confluenceStatus,

@@ -194,7 +194,7 @@ export function blastPlainHeadline(result, graph) {
 
 
 export function cleanEvidenceSnippet(value) {
-  const named = { nbsp: ' ', amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', hellip: '…' };
+  const named = { nbsp: ' ', amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', hellip: '…', rarr: ' → ', ndash: '–', mdash: '—' };
   return String(value || '')
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (raw, entity) => {
       if (!entity.startsWith('#')) return named[entity.toLowerCase()] ?? ' ';
@@ -205,6 +205,7 @@ export function cleanEvidenceSnippet(value) {
     .replace(/<\/?[a-z][^>]*(?:>|$)/gi, ' ')
     .replace(/\{\/?(?:link|anchor)\b[^}]*\}|\[\/?(?:link|anchor)\b[^\]]*\]/gi, ' ')
     .replace(/(?:^|\s)\/(?:link|anchor)\b/gi, ' ')
+    .replace(/^\s*(?:\d+\s+){1,5}flat pipe\b\s*/i, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -232,4 +233,48 @@ export function isScopedVerdictTitle(value, projectKey, fixVersion) {
   const stamp = title.slice(prefix.length);
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/i.test(stamp)
     || /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3})? UTC$/i.test(stamp);
+}
+
+
+export function savedVerdictDetails(body) {
+  const storage = String(body || '').slice(0, 200000);
+  const field = (label) => {
+    for (const paragraph of storage.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/gi)) {
+      const text = cleanEvidenceSnippet(paragraph[1]);
+      if (text.toLowerCase().startsWith(label.toLowerCase() + ':')) return text.slice(label.length + 1).trim();
+    }
+    return '';
+  };
+  const label = field('Decision');
+  const counts = /^(\d+) of (\d+) issues? Done;\s*(\d+) active blockers?;\s*(\d+) high-risk historical match(?:es)?\.?$/i.exec(field('Snapshot'));
+  return {
+    decision: label ? { label } : null,
+    targetDate: field('Target date or conditions'),
+    snapshot: counts ? {
+      doneCount: Number(counts[1]), releaseCount: Number(counts[2]),
+      blockerCount: Number(counts[3]), highRiskCount: Number(counts[4]),
+    } : null,
+    impactSummary: field('Dependency impact'),
+  };
+}
+
+export function compareSavedVerdict(saved, live, evidenceComplete) {
+  if (saved?.status !== 'saved' || !saved.url) return null;
+  if (!saved.snapshot || !saved.decision?.label) {
+    return { title: 'Saved verdict could not be compared', detail: 'Confluence has a previous record, but its decision or counts could not be verified. Do not use it as the live verdict.' };
+  }
+  if (!live || !evidenceComplete) {
+    return { title: 'Saved verdict is a previous snapshot', detail: 'The live release evidence is incomplete. Review it before relying on the saved decision.' };
+  }
+  const normalize = (value) => String(value || '').toLowerCase().replace(/[^a-z]/g, '');
+  const liveDecision = verdictDecisionLabel(live.actionPlan?.recommendedVerdict);
+  const liveCounts = { doneCount: live.doneCount, releaseCount: live.releaseCount,
+    blockerCount: live.blockers?.length, highRiskCount: live.highRiskCount };
+  if (Object.keys(liveCounts).some((key) => saved.snapshot[key] !== liveCounts[key])
+    || (liveDecision && normalize(saved.decision.label) !== normalize(liveDecision))) {
+    return { title: 'Saved verdict differs from live Courtroom evidence',
+      detail: 'The Confluence page is a previous snapshot, not the live recommendation.',
+      savedCounts: saved.snapshot, liveCounts, savedDecision: saved.decision.label, liveDecision };
+  }
+  return null;
 }
