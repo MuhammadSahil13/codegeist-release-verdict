@@ -192,6 +192,7 @@ resolver.define('previewShoppingScenario', async ({ context, payload }) => {
     return await previewShoppingScenario({
       projectKey: payload?.projectKey || context?.extension?.project?.key,
       spaceKey: payload?.spaceKey,
+      createFreshSpace: Boolean(payload?.createFreshSpace),
     });
   } catch {
     return { error: 'Could not check what demo data is missing. Confirm project and space access and retry.' };
@@ -207,6 +208,7 @@ resolver.define('seedShoppingScenario', async ({ context, payload }) => {
       accountId: context?.accountId || '',
       confirmed: payload?.confirmed,
       preview: payload?.preview,
+      createFreshSpace: Boolean(payload?.createFreshSpace),
     });
   } catch (error) {
     return { error: error?.message || 'Could not seed the Shopping App scenario.' };

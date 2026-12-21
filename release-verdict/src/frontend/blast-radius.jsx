@@ -317,9 +317,9 @@ export function BlastRadiusPanel({
             </Box>
           </Inline>
 
-          {/* Schedule Compression Hint when downstream slack exists */}
+          {/* AI Recovery Plan when downstream slack exists */}
           {compressionPlan ? (
-            <SectionMessage appearance="information" title="Rovo Schedule Compression Option">
+            <SectionMessage appearance="information" title="AI Recovery Plan (Keep Launch On Track)">
               <Text>{compressionPlan.recommendation}</Text>
             </SectionMessage>
           ) : null}

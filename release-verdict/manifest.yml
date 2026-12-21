@@ -616,8 +616,10 @@ permissions:
     - read:page:confluence
     - read:confluence-content.summary
     - read:space:confluence
+    - write:space:confluence
     - write:page:confluence
     - manage:jira-project
+    - manage:jira-configuration
     - read:graph:issue:jira
     - read:graph:page:confluence
     - read:graph:user:atlassian

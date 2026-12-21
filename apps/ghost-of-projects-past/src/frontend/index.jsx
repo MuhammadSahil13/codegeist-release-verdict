@@ -135,9 +135,19 @@ const App = () => {
     jiraStatus,
     confluenceStatus,
     mitigation,
+    blastImpact,
   } = data;
   const isMitigated = Boolean(mitigation?.acknowledged);
   const isIgnored = Boolean(mitigation?.ignored) && !isMitigated;
+  const goNoGo = isMitigated || isIgnored
+    ? { label: 'GO AHEAD', appearance: 'success' }
+    : riskLevel === 'HIGH'
+      ? { label: 'HOLD — RESOLVE FIRST', appearance: 'removed' }
+      : riskLevel === 'MEDIUM'
+        ? { label: 'REVIEW BEFORE SHIPPING', appearance: 'moved' }
+        : riskLevel === 'LOW'
+          ? { label: 'GO AHEAD', appearance: 'success' }
+          : { label: 'CHECK SOURCES', appearance: 'default' };
   const { groups: findings, count: matchCount } = ticketEvidence(resultFindings);
   const reviewMitigation = (acknowledged, ignored) => setMitigationPreview({ acknowledged, ignored, note: mitigationNote });
   const missingSources = [
@@ -171,7 +181,10 @@ const App = () => {
   return (
     <Stack space="space.200">
       <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
-        <Heading size="small">{GHOST_LABELS.title}</Heading>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Heading size="small">{GHOST_LABELS.title}</Heading>
+          <Lozenge appearance={goNoGo.appearance}>{goNoGo.label}</Lozenge>
+        </Inline>
         <Button appearance="subtle" onClick={loadGhost}>Check again</Button>
       </Inline>
       <SectionMessage appearance={summary.appearance} title={summary.title}>
@@ -214,7 +227,8 @@ const App = () => {
                     {'Also available in: ' + evidenceSpaceLabel(copy)}
                   </Link>
                 ) : <Text key={copy.id}>{evidenceSpaceLabel(copy)}</Text>)}
-                {!isDuplicateTitleSnippet(item.title, item.snippet) ? (
+                {item.whyFlagged ? <Text>{item.whyFlagged}</Text> : null}
+                {!item.whyFlagged && !isDuplicateTitleSnippet(item.title, item.snippet) ? (
                   <Tooltip content={item.fullSnippet || item.snippet}>
                     <Text>{item.snippet}</Text>
                   </Tooltip>
@@ -312,6 +326,23 @@ const App = () => {
               ) : null}
             </Inline>
           </Stack>
+        </Box>
+      ) : null}
+
+      {/* Compact Delay Impact Score at the bottom (only after Past Risk Check) */}
+      {blastImpact && blastImpact.affectsCount > 0 ? (
+        <Box xcss={cardStyle}>
+          <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
+            <Inline space="space.075" alignBlock="center">
+              <Heading size="xsmall">Delay Impact</Heading>
+              <Lozenge appearance={blastImpact.impactTier === 'MAIN' ? 'removed' : 'moved'}>
+                {blastImpact.impactTier === 'MAIN'
+                  ? `HIGH · Blocks ${blastImpact.affectsCount}`
+                  : `MEDIUM · Blocks ${blastImpact.affectsCount}`}
+              </Lozenge>
+            </Inline>
+            <Text color="color.text.subtle">{blastImpact.priorityGuidance}</Text>
+          </Inline>
         </Box>
       ) : null}
 

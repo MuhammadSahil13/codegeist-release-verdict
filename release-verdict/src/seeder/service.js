@@ -226,11 +226,90 @@ async function ensureScenarioPages(space, siteUrl, byIndex) {
   return created;
 }
 
-export async function previewShoppingScenario({ projectKey, spaceKey }) {
+const DEMO_KEY_PREFIX = 'SHOP';
+const DEMO_NAME_PREFIX = 'Shopping App Demo';
+
+function makeRunSuffix() {
+  return String(Date.now()).slice(-4);
+}
+
+async function createFreshDemoProject(fallbackProjectKey, accountId, runSuffix) {
+  const freshKey = `${DEMO_KEY_PREFIX}${runSuffix}`;
+  const freshName = `${DEMO_NAME_PREFIX} ${runSuffix}`;
+  if (accountId) {
+    try {
+      const createResponse = await api.asUser().requestJira(route`/rest/api/3/project`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          key: freshKey,
+          name: freshName,
+          projectTypeKey: 'software',
+          projectTemplateKey: 'com.pyxis.greenhopper.jira:gh-simplified-kanban-classic',
+          leadAccountId: accountId,
+          assigneeType: 'PROJECT_LEAD',
+        }),
+      });
+      if (createResponse.ok) {
+        return { projectKey: freshKey, projectName: freshName, createdProject: true };
+      }
+    } catch {
+      // Fall back to the selected project if project creation is restricted.
+    }
+  }
+  return { projectKey: fallbackProjectKey, projectName: fallbackProjectKey, createdProject: false };
+}
+
+async function createFreshDemoSpace(fallbackSpaceKey, runSuffix) {
+  const freshKey = `${DEMO_KEY_PREFIX}${runSuffix}`;
+  const freshName = `${DEMO_NAME_PREFIX} ${runSuffix}`;
+  try {
+    const createResponse = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        key: freshKey,
+        name: freshName,
+        description: {
+          representation: 'plain',
+          value: 'Dedicated Release Verdict demo incident and verification docs.',
+        },
+      }),
+    });
+    if (createResponse.ok) {
+      const created = JSON.parse(await createResponse.text());
+      if (created?.id) {
+        return {
+          space: { id: created.id, key: created.key || freshKey, name: created.name || freshName },
+          createdSpace: true,
+        };
+      }
+    }
+  } catch {
+    // Fall back to the selected Confluence space if space creation is restricted.
+  }
+  const fallback = await resolveSpace(fallbackSpaceKey);
+  return { space: fallback, createdSpace: false };
+}
+
+export async function previewShoppingScenario({ projectKey, spaceKey, createFreshSpace = false }) {
   const project = typeof projectKey === 'string' ? projectKey.trim().toUpperCase() : '';
   const space = normalizeSpaceKey(spaceKey);
   if (!/^[A-Z][A-Z0-9_]*$/.test(project)) throw new Error('Provide a valid Jira project key.');
   if (!validSpaceKey(space)) throw new Error('Choose a valid Confluence space.');
+  if (createFreshSpace) {
+    const plan = {
+      projectKey: project,
+      spaceKey: space,
+      createFreshSpace: true,
+      createVersion: true,
+      createIssues: scenarioIssues.map((item) => ({ title: item.summary, due: dueDate(item.dueOffset) })),
+      createPages: seededPages.map((page) => page.title),
+      createDependencies: scenarioLinks.map(([from, to]) =>
+        `${scenarioIssues.find((item) => item.index === from).summary} blocks ${scenarioIssues.find((item) => item.index === to).summary}`),
+    };
+    return { ...plan, preview: JSON.stringify(plan) };
+  }
   const [resolvedSpace, versions, issues] = await Promise.all([
     resolveSpace(space), listBlastRadiusVersions(project), findSeedIssues(project),
   ]);
@@ -253,7 +332,9 @@ export async function previewShoppingScenario({ projectKey, spaceKey }) {
   return { ...plan, preview: JSON.stringify(plan) };
 }
 
-export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl, accountId = '', confirmed, preview }) {
+export async function seedShoppingScenario({
+  projectKey, spaceKey, siteUrl, accountId = '', confirmed, preview, createFreshSpace = false,
+}) {
   if (confirmed !== true || typeof preview !== 'string') throw new Error('Confirm the exact sample scenario first.');
   const project = typeof projectKey === 'string' ? projectKey.trim().toUpperCase() : '';
   // Personal space keys ("~7120...") are case-sensitive: never change their case.
@@ -264,18 +345,44 @@ export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl, acco
     throw new Error('The Jira site URL is unavailable; reload the project page and retry.');
   }
 
-  const latest = await previewShoppingScenario({ projectKey: project, spaceKey: space });
+  const latest = await previewShoppingScenario({ projectKey: project, spaceKey: space, createFreshSpace });
   if (latest.preview !== preview) throw new Error('Sample data changed. Review the updated preview before trying again.');
-  const resolvedSpace = await resolveSpace(space);
-  const versionId = await getOrCreateVersion(project);
-  const existing = await findSeedIssues(project);
-  const byIndex = await ensureScenarioIssues(project, versionId, existing, accountId || null);
+
+  let targetProject = project;
+  let projectName = project;
+  let createdProject = false;
+  let resolvedSpace;
+  let createdSpace = false;
+
+  if (createFreshSpace) {
+    const runSuffix = makeRunSuffix();
+    const spaceResult = await createFreshDemoSpace(space, runSuffix);
+    resolvedSpace = spaceResult.space;
+    createdSpace = spaceResult.createdSpace;
+    const projectResult = await createFreshDemoProject(project, accountId || null, runSuffix);
+    targetProject = projectResult.projectKey;
+    projectName = projectResult.projectName;
+    createdProject = projectResult.createdProject;
+  } else {
+    resolvedSpace = await resolveSpace(space);
+  }
+
+  const versionId = await getOrCreateVersion(targetProject);
+  const existing = await findSeedIssues(targetProject);
+  const byIndex = await ensureScenarioIssues(targetProject, versionId, existing, accountId || null);
   await ensureScenarioLinks(byIndex);
   const createdPages = await ensureScenarioPages(resolvedSpace, siteUrl, byIndex);
   const createdIssues = scenarioIssues.filter((item) => !existing.has(item.index)).length;
   return {
     contract: 'JudgeScenarioSeed/v1',
-    projectKey: project,
+    projectKey: targetProject,
+    projectName,
+    createdProject,
+    spaceKey: resolvedSpace.key,
+    spaceName: resolvedSpace.name || resolvedSpace.key,
+    createdSpace,
+    jiraSpaceUrl: `${siteUrl}/browse/${encodeURIComponent(targetProject)}`,
+    confluenceSpaceUrl: `${siteUrl}/wiki/spaces/${encodeURIComponent(resolvedSpace.key)}`,
     versionId: String(versionId),
     fixVersion: 'Shopping App v2.0',
     createdIssues,
