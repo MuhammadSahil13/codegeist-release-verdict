@@ -1,0 +1,1118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Release Verdict — Codegeist Presentation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=IBM+Plex+Mono:wght@500;700&family=Archivo+Narrow:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#070d1a; --bg2:#0b1526; --panel:#101d33; --panel2:#14253f;
+  --ink:#f2f6ff; --muted:#a9bcd8; --faint:#6f87a8;
+  --blue:#2684ff; --sky:#4cc3ff; --green:#2ee6a8; --amber:#ffb224; --red:#ff5c5c; --violet:#9b8cff;
+  --line:rgba(140,175,230,.22);
+  --radius:18px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(38,132,255,.28), transparent 60%),
+    radial-gradient(700px 500px at -10% 110%, rgba(155,140,255,.18), transparent 60%),
+    var(--bg);
+  color:var(--ink);
+  font-family:"Archivo",system-ui,sans-serif;
+  padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  overflow-x:hidden;
+}
+button{font-family:inherit;cursor:pointer;min-height:40px}
+.mono{font-family:"IBM Plex Mono",monospace}
+a{color:var(--sky)}
+
+/* ---------- deck chrome ---------- */
+.progress{position:fixed;top:0;left:0;height:4px;background:linear-gradient(90deg,var(--blue),var(--sky),var(--green));width:10%;z-index:60;transition:width .35s ease}
+.topbar{
+  position:fixed;top:0;left:0;right:0;z-index:50;
+  display:flex;align-items:center;gap:10px;padding:12px 16px;
+  background:linear-gradient(180deg,rgba(7,13,26,.92),rgba(7,13,26,0));
+}
+.brand{display:flex;align-items:center;gap:10px;font-weight:900;letter-spacing:.02em;font-size:15px}
+.brand .gavel{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--blue),var(--violet));display:grid;place-items:center;font-size:18px;flex:none}
+.topbar .spacer{flex:1}
+.chipbtn{
+  background:rgba(16,29,51,.85);color:var(--ink);border:1px solid var(--line);
+  border-radius:999px;padding:8px 14px;font-weight:700;font-size:13px;
+}
+.chipbtn:hover{border-color:var(--sky)}
+.chipbtn[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.timer{font-family:"IBM Plex Mono",monospace;font-weight:700;font-size:14px;background:rgba(16,29,51,.85);border:1px solid var(--line);border-radius:999px;padding:8px 12px;min-height:40px;display:flex;align-items:center}
+.timer.over{color:var(--red);border-color:var(--red)}
+
+.deck{max-width:1180px;margin:0 auto;padding:76px 20px 120px}
+.slide{display:none;animation:in .45s ease both}
+.slide.active{display:block}
+@keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.slide{animation:none}.progress{transition:none}}
+
+.kicker{font-family:"Archivo Narrow",sans-serif;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:var(--sky);font-size:13px;margin:0 0 10px}
+h1{font-size:clamp(44px,8vw,92px);line-height:.95;margin:0 0 18px;font-weight:900;letter-spacing:-.02em}
+h2{font-size:clamp(32px,5.4vw,58px);line-height:1.02;margin:0 0 14px;font-weight:900;letter-spacing:-.015em}
+h3{font-size:20px;margin:0 0 8px;font-weight:800}
+.lede{font-size:clamp(17px,2.4vw,22px);color:var(--muted);line-height:1.5;max-width:760px;margin:0 0 26px}
+.lede strong,.hl{color:var(--ink)}
+.accent{color:var(--sky)} .good{color:var(--green)} .warn{color:var(--amber)} .bad{color:var(--red)}
+
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:860px){.g2,.g3,.g4{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.card p{color:var(--muted);line-height:1.55;margin:6px 0 0}
+.tag{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:700;letter-spacing:.08em;padding:4px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted);text-transform:uppercase}
+.tag.me{color:#07182e;background:var(--green);border-color:var(--green)}
+.tag.partner{color:#1c1440;background:var(--violet);border-color:var(--violet)}
+.tag.win{color:#2a1a00;background:var(--amber);border-color:var(--amber)}
+
+.stamp{
+  display:inline-block;font-weight:900;letter-spacing:.06em;text-transform:uppercase;
+  border:3px solid var(--red);color:var(--red);border-radius:10px;padding:8px 16px;
+  transform:rotate(-3deg);font-size:clamp(18px,3vw,26px);
+}
+.stamp.ship{border-color:var(--green);color:var(--green)}
+
+.bigq{font-size:clamp(26px,4.5vw,44px);font-weight:900;line-height:1.15;margin:26px 0 8px}
+.statrow{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;min-width:140px}
+.stat b{display:block;font-size:30px;line-height:1}
+.stat span{color:var(--muted);font-size:13px}
+
+.notes{
+  display:none;margin-top:26px;border:1px dashed rgba(255,178,36,.55);background:rgba(255,178,36,.07);
+  border-radius:14px;padding:16px 18px;color:#ffe2a8;line-height:1.6;font-size:15px;
+}
+body.show-notes .notes{display:block}
+.notes b{color:var(--amber);text-transform:uppercase;letter-spacing:.12em;font-size:12px;display:block;margin-bottom:6px}
+
+/* nav */
+.nav{
+  position:fixed;left:0;right:0;bottom:0;z-index:50;
+  display:flex;align-items:center;gap:12px;justify-content:center;
+  padding:14px 16px calc(14px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+  background:linear-gradient(0deg,rgba(7,13,26,.95),rgba(7,13,26,0));
+}
+.navbtn{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:10px 20px;font-weight:800;font-size:15px;min-width:104px}
+.navbtn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.navbtn:disabled{opacity:.35;cursor:default}
+.dots{display:flex;gap:7px;flex-wrap:wrap;justify-content:center}
+.dot{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--muted);font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:700;padding:0}
+.dot.on{background:var(--sky);color:#06203c;border-color:var(--sky)}
+.counter{font-family:"IBM Plex Mono",monospace;color:var(--muted);font-size:13px;min-width:52px;text-align:center}
+@media(max-width:640px){
+  .dots{display:none}.navbtn{min-width:88px}
+  .topbar{gap:6px;padding:10px}
+  .brand{font-size:0;gap:0}
+  .chipbtn{padding:7px 10px;font-size:12px;white-space:nowrap}
+  .timer{padding:7px 9px;font-size:13px}
+  #fsBtn{display:none}
+  .deck{padding-top:66px}
+}
+
+/* winners */
+.winner{position:relative}
+.winner .place{font-size:30px}
+.pattern{display:flex;gap:14px;align-items:flex-start}
+.pattern .n{flex:none;width:38px;height:38px;border-radius:12px;background:rgba(38,132,255,.18);border:1px solid rgba(76,195,255,.5);display:grid;place-items:center;font-weight:900;color:var(--sky)}
+
+/* module map */
+.seg{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.seg button{background:var(--panel);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:9px 18px;font-weight:800}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#0b1526;border-color:var(--ink)}
+.module{transition:opacity .3s, transform .3s}
+.module.dim{opacity:.28;transform:scale(.985)}
+.module .who{margin-bottom:10px}
+
+/* blast radius */
+.chain{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:8px 0 4px}
+.node{
+  flex:1 1 150px;text-align:left;background:var(--panel);border:2px solid var(--line);border-radius:16px;
+  padding:14px;color:var(--ink);position:relative;
+}
+.node .key{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--sky);font-weight:700}
+.node .name{font-weight:800;font-size:16px;margin:4px 0;line-height:1.25}
+.node .meta{color:var(--muted);font-size:13px;line-height:1.45}
+.node.late{border-color:var(--red)} .node.hit{border-color:var(--amber)} .node.safe{border-color:rgba(46,230,168,.6)}
+.node.sel{box-shadow:0 0 0 3px rgba(76,195,255,.45)}
+.arrow{align-self:center;padding:0 6px;color:var(--faint);font-size:20px;font-weight:900;pointer-events:none;line-height:1}
+@media(max-width:860px){.arrow{transform:rotate(90deg);width:100%;text-align:center;padding:2px 0}.node{flex:1 1 100%}}
+.controls{display:flex;flex-wrap:wrap;gap:18px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:16px}
+.controls label{font-weight:700;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:10px;min-height:40px}
+input[type=range]{width:190px;accent-color:var(--blue);height:40px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue)}
+.readout{font-family:"IBM Plex Mono",monospace;font-weight:700;font-size:15px}
+.detail{background:rgba(76,195,255,.08);border:1px solid rgba(76,195,255,.4);border-radius:14px;padding:14px 16px;margin-top:14px;line-height:1.55;color:var(--muted)}
+.detail strong{color:var(--ink)}
+
+/* courtroom */
+.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:16px;align-items:start}
+@media(max-width:860px){.vs{grid-template-columns:1fr}}
+.ev{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px 14px;color:var(--ink);margin-bottom:10px;line-height:1.45}
+.ev .pts{margin-left:auto;flex:none;font-family:"IBM Plex Mono",monospace;font-weight:700}
+.ev.off{opacity:.38}
+.ev .box{flex:none;width:22px;height:22px;border-radius:6px;border:2px solid var(--faint);display:grid;place-items:center;font-size:14px;font-weight:900;margin-top:1px}
+.ev:not(.off) .box{background:var(--blue);border-color:var(--blue);color:#fff}
+.gauge-wrap{text-align:center;padding:6px 0}
+.gauge{width:170px;height:170px;margin:0 auto}
+.score{font-size:44px;font-weight:900;line-height:1}
+.verdictbox{text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:16px}
+
+/* agent */
+.chat{background:#0a1424;border:1px solid var(--line);border-radius:20px;padding:18px;min-height:340px}
+.msg{max-width:88%;border-radius:16px;padding:12px 15px;line-height:1.55;margin-bottom:12px;font-size:15.5px}
+.msg.user{margin-left:auto;background:var(--blue);color:#fff;border-bottom-right-radius:4px;font-weight:700}
+.msg.agent{background:var(--panel2);border:1px solid var(--line);border-bottom-left-radius:4px;color:var(--muted)}
+.msg.agent strong{color:var(--ink)}
+.msg .step{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--sky);display:block;margin-bottom:5px}
+.msg a{font-weight:700}
+.typing{display:inline-flex;gap:5px;padding:4px 2px}
+.typing i{width:8px;height:8px;border-radius:50%;background:var(--sky);animation:blink 1s infinite}
+.typing i:nth-child(2){animation-delay:.18s}.typing i:nth-child(3){animation-delay:.36s}
+@keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.typing i{animation:none}}
+.promptchips{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.promptchips button{background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:9px 16px;font-weight:700}
+.promptchips button:hover{border-color:var(--sky)}
+.confirmrow{display:none;gap:10px;flex-wrap:wrap;margin-top:6px}
+.confirmrow.show{display:flex}
+.btn{background:var(--blue);color:#fff;border:1px solid var(--blue);border-radius:999px;padding:11px 22px;font-weight:800;font-size:15px}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.green{background:#0c7a55;border-color:#0c7a55}
+
+/* checklist / script */
+.check{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;color:var(--ink);margin-bottom:10px;line-height:1.5}
+.check .box{flex:none;width:24px;height:24px;border-radius:7px;border:2px solid var(--faint);display:grid;place-items:center;font-weight:900;margin-top:1px}
+.check.done .box{background:var(--green);border-color:var(--green);color:#06301f}
+.check.done{border-color:rgba(46,230,168,.55)}
+.check small{color:var(--muted);display:block}
+.timeline{border-left:3px solid var(--line);margin-left:8px;padding-left:22px}
+.timeline .t{position:relative;padding:0 0 18px}
+.timeline .t::before{content:"";position:absolute;left:-30px;top:4px;width:13px;height:13px;border-radius:50%;background:var(--blue);border:3px solid var(--bg)}
+.timeline .when{font-family:"IBM Plex Mono",monospace;color:var(--sky);font-weight:700;font-size:13px}
+ol.steps{line-height:1.9;color:var(--muted);padding-left:22px;margin:8px 0}
+ol.steps strong{color:var(--ink)}
+code{font-family:"IBM Plex Mono",monospace;background:rgba(76,195,255,.12);padding:2px 7px;border-radius:6px;color:var(--sky);font-size:.92em}
+.src{font-size:13.5px;color:var(--faint);margin-top:18px;line-height:1.7}
+.hero-people{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+.person{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px 18px;line-height:1.45}
+.person b{display:block}
+.person span{color:var(--muted);font-size:13.5px}
+
+/* ---------- judge interactivity ---------- */
+body.judge-mode #timer, body.judge-mode #timerBtn, body.judge-mode #notesBtn, body.judge-mode #fsBtn{display:none}
+body.judge-mode .notes{display:none !important}
+.judge-hint{display:none;margin:0 0 18px;border:1px solid rgba(46,230,168,.55);background:rgba(46,230,168,.08);border-radius:14px;padding:12px 16px;line-height:1.55;color:#c9f5e3;font-size:15px}
+body.judge-mode .judge-hint{display:block}
+.judge-hint b{color:var(--green)}
+.judge-panel{margin-top:26px;background:linear-gradient(180deg,rgba(46,230,168,.12),var(--panel));border:1px solid rgba(46,230,168,.5);border-radius:var(--radius);padding:20px}
+.judge-panel h3{font-size:22px}
+.judge-panel p{color:var(--muted);line-height:1.55;margin:6px 0 14px}
+.choice-row{display:flex;gap:10px;flex-wrap:wrap}
+.choice{background:var(--panel2);color:var(--ink);border:2px solid var(--line);border-radius:999px;padding:11px 20px;font-weight:800;font-size:15px}
+.choice:hover{border-color:var(--sky)}
+.choice[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#06301f}
+.choice.delay[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}
+.result-line{margin-top:14px;line-height:1.6;color:var(--muted);min-height:24px}
+.result-line strong{color:var(--ink)}
+.winner{cursor:pointer;text-align:left;width:100%;color:var(--ink);font-family:inherit}
+.winner.sel{border-color:var(--amber);box-shadow:0 0 0 2px rgba(255,178,36,.45)}
+.winner h3{font-size:20px}
+.trybtn{margin-top:14px}
+.preset-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.preset{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 15px;font-weight:800;font-size:13.5px}
+.preset:hover{border-color:var(--amber);color:var(--amber)}
+.askform{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.askform input{flex:1 1 260px;min-height:48px;border-radius:999px;border:1px solid var(--line);background:#0a1424;color:var(--ink);padding:12px 18px;font-size:16px;font-family:inherit}
+.askform input:focus{outline:2px solid var(--sky);outline-offset:1px}
+.score-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px 26px;margin:16px 0}
+@media(max-width:700px){.score-grid{grid-template-columns:1fr}}
+.score-row label{display:flex;justify-content:space-between;gap:12px;font-weight:700;color:var(--muted);font-size:14.5px}
+.score-row label output{font-family:"IBM Plex Mono",monospace;color:var(--ink);font-weight:700}
+.score-row input[type=range]{width:100%}
+.overall{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:8px}
+.overall .num{font-size:52px;font-weight:900;line-height:1}
+.mission-dock{position:fixed;right:16px;bottom:calc(96px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));z-index:55;display:none;flex-direction:column;align-items:flex-end;gap:10px}
+body.judge-mode .mission-dock{display:flex}
+.mission-pill{background:var(--green);color:#06301f;border:2px solid var(--green);border-radius:999px;padding:11px 18px;font-weight:900;font-size:14.5px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.mission-pill.done{background:var(--amber);border-color:var(--amber);color:#2a1a00}
+.mission-panel{display:none;width:min(330px,calc(100vw - 32px));background:var(--panel2);border:1px solid rgba(46,230,168,.55);border-radius:18px;padding:18px;box-shadow:0 18px 44px rgba(0,0,0,.5)}
+.mission-panel.open{display:block}
+.mission-panel h3{font-size:17px;margin-bottom:4px}
+.mission-panel p{color:var(--muted);font-size:13.5px;line-height:1.5;margin:0 0 12px}
+.mission-list{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.mission-list li{display:flex;gap:10px;align-items:flex-start;line-height:1.45;color:var(--muted);font-size:14.5px}
+.mission-list .m-box{flex:none;width:22px;height:22px;border-radius:7px;border:2px solid var(--faint);display:grid;place-items:center;font-weight:900;font-size:13px;margin-top:1px}
+.mission-list li.done{color:var(--ink)}
+.mission-list li.done .m-box{background:var(--green);border-color:var(--green);color:#06301f}
+.toast{position:fixed;left:50%;transform:translate(-50%,16px);bottom:calc(96px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));z-index:58;background:var(--ink);color:#0b1526;font-weight:800;border-radius:999px;padding:12px 22px;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;max-width:calc(100vw - 32px);text-align:center;box-shadow:0 14px 36px rgba(0,0,0,.45)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:640px){.mission-dock{right:12px}.mission-pill{padding:10px 14px;font-size:13.5px}}
+</style>
+</head>
+<body class="judge-mode">
+<div class="progress" id="progress"></div>
+
+<header class="topbar">
+  <div class="brand"><span class="gavel" aria-hidden="true">⚖️</span> Release Verdict</div>
+  <div class="spacer"></div>
+  <button class="chipbtn" id="judgeBtn" type="button" aria-pressed="true" title="Judge mode hides presenter tools and shows try-it missions">⚖️ Judge mode: on</button>
+  <div class="timer" id="timer" title="5-minute demo timer">5:00</div>
+  <button class="chipbtn" id="timerBtn" type="button">▶ Timer</button>
+  <button class="chipbtn" id="notesBtn" type="button" aria-pressed="false">Notes (N)</button>
+  <button class="chipbtn" id="fsBtn" type="button">⛶ Fullscreen</button>
+</header>
+
+<main class="deck" id="deck">
+
+<!-- 1 TITLE -->
+<section class="slide" data-title="Title">
+  <p class="kicker">Atlassian Codegeist 2026 · Apps for Software Teams</p>
+  <h1>Can we<br>ship <span class="accent">today?</span></h1>
+  <p class="lede">Every release team asks it. Nobody can prove the answer — the evidence is scattered across Jira tickets, Confluence pages, and last March's incident. <strong>Release Verdict</strong> gathers it, weighs it, and gives one verdict you can defend.</p>
+  <span class="stamp" id="titleStamp">Don't ship — delay</span>
+  <p style="color:var(--muted);margin-top:14px">…for <strong style="color:var(--ink)">Shopping App v2.0</strong>, our live demo release. In the next five minutes, we'll show you exactly why — and what fixes it.</p>
+  <div class="judge-panel" id="judgePanel">
+    <h3>⚖️ Judges — don't just watch. Try it.</h3>
+    <p>Shopping App v2.0 is due to ship Friday. <strong style="color:var(--ink)">Before you see any evidence, what's your call?</strong> We'll ask again at the end and see if the evidence moves you. Five short missions are tracked in the green pill, bottom-right.</p>
+    <div class="choice-row" role="group" aria-label="Your initial ship call">
+      <button type="button" class="choice" data-call="Ship it" aria-pressed="false">🚀 Ship it</button>
+      <button type="button" class="choice delay" data-call="Delay it" aria-pressed="false">🛑 Delay it</button>
+      <button type="button" class="choice" data-call="Need evidence" aria-pressed="false">🔎 Need evidence</button>
+      <button type="button" class="btn" id="judgeStart">Start exploring →</button>
+    </div>
+    <p class="result-line" id="callResult" aria-live="polite"></p>
+  </div>
+  <div class="hero-people">
+    <div class="person"><b>Khushal Sai Kolagani</b><span>Blast Radius · Ticket Courtroom · Agent demo</span></div>
+    <div class="person"><b>Muhammad Sahil</b><span>Ghost of Projects Past · Home &amp; Alerts · Tools, seeder &amp; MCP</span></div>
+  </div>
+  <div class="notes"><b>Speaker notes — Khushal (0:00–0:30)</b>Open on the question, not the tech. "Can we ship today?" is the sentence judges already say at work. The stamp is the hook: we are not another dashboard, we commit to an answer. Then hand the roadmap: my three parts prove the verdict, Sahil's parts find the evidence.</div>
+</section>
+
+<!-- 2 PROBLEM -->
+<section class="slide" data-title="Problem">
+  <p class="kicker">The problem</p>
+  <h2>Release day runs on<br><span class="bad">gut feeling.</span></h2>
+  <div class="grid g3">
+    <div class="card"><h3>🕸️ Hidden dependencies</h3><p>One late ticket quietly blocks four others. Jira shows the links — nobody traces the chain under deadline pressure.</p></div>
+    <div class="card"><h3>👻 Forgotten incidents</h3><p>The March double-charge postmortem sits in Confluence. The new one-click payment ticket repeats the pattern, and no one connects them.</p></div>
+    <div class="card"><h3>🗣️ Loudest voice wins</h3><p>Ship or delay gets decided in a meeting, not from evidence. Afterwards, nobody can reconstruct why.</p></div>
+  </div>
+  <p class="bigq">The data to decide already exists in Atlassian.<br><span class="accent">It's just never in one place, at the moment of decision.</span></p>
+  <div class="notes"><b>Speaker notes (0:30–1:00)</b>Keep it to three pains — they map 1:1 to our modules: dependencies → Blast Radius, forgotten incidents → Ghost, loudest voice → Courtroom. Judges should be able to predict the product before we show it.</div>
+</section>
+
+<!-- 3 WINNERS -->
+<section class="slide" data-title="Past winners">
+  <p class="kicker">What past Codegeist winners taught us</p>
+  <h2>We studied the podium.<br>Then built to the pattern.</h2>
+  <div class="grid g3" style="margin-bottom:16px">
+    <div class="card winner"><span class="tag win">2025 · 1st Software Teams</span><h3 style="margin-top:10px">Secure Notes for Jira</h3><p>Sensitive context kept <em>inside</em> Jira, with governance and auditability — no scattering across tools.</p></div>
+    <div class="card winner"><span class="tag win">2025 · 1st Business + Best Rovo</span><h3 style="margin-top:10px">Frank.</h3><p>Jira + Confluence + Rovo as one permission-aware experience; the agent answers with links, not vibes.</p></div>
+    <div class="card winner"><span class="tag win">2024 · 1st Software Dev</span><h3 style="margin-top:10px">Compass Whiteboard</h3><p>Dependencies made <em>visual</em> — relationships and scorecards you can see in one place.</p></div>
+    <div class="card winner"><span class="tag win">2024 · 1st Service Mgmt + Rovo</span><h3 style="margin-top:10px">Runbook Rabbit</h3><p>Rovo reads the runbook, analyzes issue context, and suggests the next action inside the workflow.</p></div>
+    <div class="card winner"><span class="tag win">2025 · 1st Specialized + Rovo</span><h3 style="margin-top:10px">FleetOps</h3><p>One urgent workflow, structured capture, everything anchored to Atlassian tools.</p></div>
+    <div class="card winner"><span class="tag win">2024 · 1st Teamwork</span><h3 style="margin-top:10px">Images for Confluence</h3><p>One painful everyday job, done seamlessly where the work already lives, stored on Forge.</p></div>
+  </div>
+  <div class="detail" id="winnerDetail" style="margin:0 0 16px" aria-live="polite"><strong>Tap any winner above</strong> — we'll show the exact lesson Release Verdict took from it.</div>
+  <div class="grid g2">
+    <div class="card pattern"><span class="n">1</span><div><h3>One painful workflow, solved completely</h3><p>Not a platform. A single decision, end to end. Ours: <strong style="color:var(--ink)">ship or don't ship.</strong></p></div></div>
+    <div class="card pattern"><span class="n">2</span><div><h3>Inside Atlassian, where work lives</h3><p>Jira project page, in-ticket panel, Confluence verdict page. No new tab, no export.</p></div></div>
+    <div class="card pattern"><span class="n">3</span><div><h3>Visual first, evidence attached</h3><p>Like Compass Whiteboard: see the chain, then click through to the ticket that proves it.</p></div></div>
+    <div class="card pattern"><span class="n">4</span><div><h3>The agent does the task</h3><p>Like Frank. and Runbook Rabbit: Rovo doesn't chat — it scopes, scans, decides, and proposes the rescue, with confirmation before any write.</p></div></div>
+  </div>
+  <p class="src">Sources: <a href="https://www.atlassian.com/blog/development/meet-the-winners-of-codegeist-2025-atlassian-williams-racing-edition" target="_blank" rel="noopener">Codegeist 2025 winners — Atlassian</a> · <a href="https://www.atlassian.com/blog/developers/codegeist-2024-winners" target="_blank" rel="noopener">Codegeist 2024 winners — Atlassian</a></p>
+  <div class="notes"><b>Speaker notes (1:00–1:30)</b>Don't read the cards. Say the pattern: "Winners pick one painful workflow, stay inside Atlassian, show it visually, and let Rovo do real work with evidence. That's the template we followed." This slide is for judges who know Codegeist history — it signals we did our homework.</div>
+</section>
+
+<!-- 4 MAP -->
+<section class="slide" data-title="The app">
+  <p class="kicker">The app · one integrated Forge app</p>
+  <h2>Five modules.<br>One verdict.</h2>
+  <div class="seg" role="group" aria-label="Highlight presenter">
+    <button type="button" data-who="all" aria-pressed="true">Everyone</button>
+    <button type="button" data-who="khushal" aria-pressed="false">Khushal's parts</button>
+    <button type="button" data-who="sahil" aria-pressed="false">Sahil's parts</button>
+  </div>
+  <div class="grid g3" id="modules">
+    <div class="card module" data-owner="khushal"><div class="who"><span class="tag me">Khushal · 1</span></div><h3>🦋 Blast Radius</h3><p>Butterfly Effect: trace what one late ticket does to everything downstream — impacted, buffer-absorbed, projected date.</p></div>
+    <div class="card module" data-owner="khushal"><div class="who"><span class="tag me">Khushal · 2</span></div><h3>⚖️ Ticket Courtroom</h3><p>Ship case vs. Don't-Ship case, weighed from live evidence. The verdict is saved to Confluence with its reasoning.</p></div>
+    <div class="card module" data-owner="khushal"><div class="who"><span class="tag me">Khushal · 3</span></div><h3>🤖 Release Verdict Agent</h3><p>Ask in Rovo Chat: "Can we ship today?" It scopes the release, gathers evidence, answers with links, proposes a rescue.</p></div>
+    <div class="card module" data-owner="sahil"><div class="who"><span class="tag partner">Sahil</span></div><h3>👻 Ghost of Projects Past</h3><p>In-ticket Past Risk Check: matches today's ticket against past incidents in Confluence — March double-charge, flagged HIGH.</p></div>
+    <div class="card module" data-owner="sahil"><div class="who"><span class="tag partner">Sahil</span></div><h3>🏠 Home &amp; Alerts</h3><p>The release at a glance: recommendation, alerts feed, and every module one tap away, scoped to the release.</p></div>
+    <div class="card module" data-owner="sahil"><div class="who"><span class="tag partner">Sahil</span></div><h3>🧰 Tools · Seeder · MCP</h3><p>One-click judge sandbox seeding, plus MCP tools so external agents can run the same release check.</p></div>
+  </div>
+  <p style="color:var(--muted);margin-top:18px">Demo scope: <strong style="color:var(--ink)">Shopping App v2.0</strong> — 20 Jira issues (<span class="mono">PLAT-33510–33529</span>) and Confluence evidence including the March Incident page.</p>
+  <div class="notes"><b>Speaker notes (1:30–1:45)</b>Tap "Khushal's parts" — the other cards dim. "I'll take Blast Radius, Courtroom, and the Agent. Sahil built Ghost, Home, and Tools — you'll see his evidence feed into my verdict." Then straight into the live chain.</div>
+</section>
+
+<!-- 5 BLAST RADIUS -->
+<section class="slide" data-title="Blast Radius">
+  <p class="kicker">Khushal · 1 of 3 — Blast Radius (Butterfly Effect)</p>
+  <h2>One late ticket.<br><span class="warn">Four downstream.</span></h2>
+  <p class="lede">Drag the delay. Watch the chain react — this is the same math the app runs on live Jira links. Click any ticket for its story.</p>
+  <div class="judge-hint"><b>Judge mission:</b> push Payment API to <b>7 days late</b> and watch impacted vs. buffer-absorbed diverge. Then bring it back to the real 3 days.</div>
+
+  <div class="chain" id="chain">
+    <button type="button" class="node late sel" data-node="0"><span class="key">PLAT-33510</span><div class="name">Payment API</div><div class="meta" data-meta>In Progress · <span class="bad"><b id="lateLabel">3d late</b></span></div></button>
+    <div class="arrow" aria-hidden="true">→</div>
+    <button type="button" class="node" data-node="1"><span class="key">PLAT-33511</span><div class="name">Checkout testing</div><div class="meta" data-meta>Blocked by Payment API</div></button>
+    <div class="arrow" aria-hidden="true">→</div>
+    <button type="button" class="node" data-node="2"><span class="key">PLAT-33512</span><div class="name">Release v2.0</div><div class="meta" data-meta>The ship gate</div></button>
+    <div class="arrow" aria-hidden="true">→</div>
+    <button type="button" class="node" data-node="3"><span class="key">PLAT-33514</span><div class="name">Friday sale announcement</div><div class="meta" data-meta>Marketing is waiting</div></button>
+  </div>
+  <div class="chain">
+    <button type="button" class="node" data-node="4" style="flex:0 1 320px"><span class="key">PLAT-33513</span><div class="name">One-click payment</div><div class="meta" data-meta>Also blocked by Payment API · Ghost flags March Incident HIGH</div></button>
+  </div>
+
+  <div class="controls">
+    <label>Payment API delay
+      <input type="range" id="delay" min="0" max="7" step="1" value="3" aria-label="Payment API delay in days">
+      <span class="readout" id="delayVal">3 days</span>
+    </label>
+    <label><input type="checkbox" id="buffer" checked aria-label="2-day buffer in the plan"> 2-day buffer in the plan</label>
+    <span class="readout" id="blastReadout" aria-live="polite"></span>
+    <span class="preset-row" role="group" aria-label="Delay scenarios">
+      <button type="button" class="preset" data-preset="0">😌 On time</button>
+      <button type="button" class="preset" data-preset="3">📍 Real: 3 days late</button>
+      <button type="button" class="preset" data-preset="7">🔥 Disaster: 7 days</button>
+    </span>
+  </div>
+  <div class="detail" id="nodeDetail" aria-live="polite"></div>
+
+  <div class="statrow">
+    <div class="stat"><b id="statAffected">4</b><span>downstream affected</span></div>
+    <div class="stat"><b id="statImpacted">1</b><span>projected-delay impacted</span></div>
+    <div class="stat"><b id="statAbsorbed">2</b><span>buffer-absorbed</span></div>
+    <div class="stat"><b id="statRisk" class="warn">HIGH</b><span>blast risk</span></div>
+  </div>
+  <p style="color:var(--muted)">Plain language first, evidence after: <em>"0 projected-delay impacted; 2 buffer-absorbed; chain affects 4 downstream"</em> — every number clicks through to the Jira ticket behind it. Teamwork Graph adds verified owner teams, and says <strong style="color:var(--ink)">PARTIAL</strong> honestly when team data is unavailable instead of guessing.</p>
+  <div class="notes"><b>Speaker notes — Khushal (1:45–2:45)</b>Demo beat: start at 3 days late. Drag to 0 — chain goes green, "this is the release we planned." Drag back to 3, then 7 — watch impacted climb and risk flip. Toggle the buffer off to show why labels matter: affected ≠ impacted. End on honesty: partial data is labelled PARTIAL, never hidden.</div>
+</section>
+
+<!-- 6 COURTROOM -->
+<section class="slide" data-title="Ticket Courtroom">
+  <p class="kicker">Khushal · 2 of 3 — Ticket Courtroom</p>
+  <h2>Don't argue.<br><span class="accent">Weigh the evidence.</span></h2>
+  <p class="lede">The Courtroom builds both cases from live Jira + Confluence evidence. Toggle any exhibit — the score and verdict recompute, exactly like the app.</p>
+  <div class="judge-hint"><b>Judge mission:</b> can you flip this verdict out of Delay (score ≥ 45)? Notice how much evidence you have to switch off to do it — that's the point.</div>
+
+  <div class="vs">
+    <div>
+      <h3 class="good">The Ship case</h3>
+      <div id="shipEv"></div>
+    </div>
+    <div class="gauge-wrap">
+      <svg class="gauge" viewBox="0 0 170 170" role="img" aria-label="Ship readiness score gauge">
+        <circle cx="85" cy="85" r="72" fill="none" stroke="rgba(140,175,230,.2)" stroke-width="14"/>
+        <circle id="gaugeArc" cx="85" cy="85" r="72" fill="none" stroke="#ff5c5c" stroke-width="14" stroke-linecap="round"
+          stroke-dasharray="452" stroke-dashoffset="340" transform="rotate(-90 85 85)" style="transition:stroke-dashoffset .5s ease, stroke .5s ease"/>
+        <text x="85" y="82" text-anchor="middle" fill="#f2f6ff" font-size="40" font-weight="900" font-family="Archivo" id="scoreText">24</text>
+        <text x="85" y="106" text-anchor="middle" fill="#a9bcd8" font-size="12" font-family="IBM Plex Mono">/ 100 READY</text>
+      </svg>
+      <p style="color:var(--muted);font-size:13.5px;margin:6px 0 0">Ship ≥ 70 · Conditions 45–69<br>Delay &lt; 45</p>
+    </div>
+    <div>
+      <h3 class="bad">The Don't-Ship case</h3>
+      <div id="dontEv"></div>
+    </div>
+  </div>
+
+  <div class="verdictbox">
+    <span class="stamp" id="courtStamp">Don't ship — delay</span>
+    <p id="courtWhy" style="color:var(--muted);line-height:1.6;margin:14px auto 0;max-width:640px" aria-live="polite"></p>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px">
+      <button type="button" class="btn" id="saveVerdict">Save verdict to Confluence</button>
+      <button type="button" class="btn ghost" id="resetCourt">Reset evidence</button>
+    </div>
+    <div style="margin-top:20px;border-top:1px solid var(--line);padding-top:18px">
+      <h3 style="font-size:17px">⚖️ Your vote as judge</h3>
+      <div class="choice-row" style="justify-content:center;margin-top:10px" role="group" aria-label="Your courtroom vote">
+        <button type="button" class="choice" data-vote="Ship it" aria-pressed="false">Ship it</button>
+        <button type="button" class="choice" data-vote="Ship with conditions" aria-pressed="false">Ship with conditions</button>
+        <button type="button" class="choice delay" data-vote="Don't ship — delay" aria-pressed="false">Don't ship — delay</button>
+      </div>
+      <p class="result-line" id="voteResult" aria-live="polite"></p>
+    </div>
+    <div class="detail" id="savedPage" style="display:none;text-align:left"></div>
+  </div>
+  <div class="notes"><b>Speaker notes — Khushal (2:45–3:45)</b>Start on the real evidence: score in the 20s, Delay. Then play devil's advocate — switch off the March Incident exhibit, watch the score rise but stay Delay; switch off the late blocker too and it flips. Point: no single exhibit decides, and anyone can audit the weighing. Finish by saving the verdict — the Confluence page is the receipt, with Ship / Don't Ship wording and the blockers listed, not excluded.</div>
+</section>
+
+<!-- 7 AGENT -->
+<section class="slide" data-title="Agent demo">
+  <p class="kicker">Khushal · 3 of 3 — Agent demo (Rovo)</p>
+  <h2>Ask the agent.<br><span class="accent">It does the work.</span></h2>
+  <p class="lede">The Release Verdict Agent lives in Rovo Chat and inside the app — same context everywhere. It scopes the release, scans Jira, checks Confluence, and answers with evidence links. <strong>Writes need your confirmation first.</strong></p>
+
+  <div class="promptchips">
+    <button type="button" data-prompt="ship">“Can we ship today?”</button>
+    <button type="button" data-prompt="risk">“What's our biggest risk?”</button>
+    <button type="button" data-prompt="fix">“What would make this shippable?”</button>
+  </div>
+
+  <div class="judge-hint"><b>Judge mission:</b> ask the agent anything — tap a prompt, or type your own question about risk, Ghost, Blast Radius, MCP, or how judges can try the app.</div>
+  <form class="askform" id="askForm">
+    <input id="askInput" type="text" placeholder="Ask the agent… e.g. “What did Ghost find?”" aria-label="Ask the Release Verdict Agent a question" autocomplete="off">
+    <button type="submit" class="btn">Ask →</button>
+  </form>
+  <div class="chat" id="chat" aria-live="polite">
+    <div class="msg agent"><span class="step">Release Verdict Agent · ready</span>Ask me about <strong>Shopping App v2.0</strong> — or tap a prompt above. I check live Jira and Confluence evidence before I answer.</div>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+    <button type="button" class="btn" id="agentNext" disabled>Next step →</button>
+    <button type="button" class="btn ghost" id="agentAuto" disabled>▶ Play all</button>
+    <button type="button" class="btn ghost" id="agentReset">Reset demo</button>
+  </div>
+  <div class="notes"><b>Speaker notes — Khushal (3:45–4:30)</b>Tap "Can we ship today?" and step through slowly — each trace step is a real tool call in the app: scope → Jira scan → Confluence March Incident → Blast → Courtroom → verdict. Land the trust beats: evidence links on every claim, numbers that match the app, and the rescue write that waits for human confirmation. If Rovo is slow live, this replay is your backup — say so honestly.</div>
+</section>
+
+<!-- 8 PARTNER HANDOFF -->
+<section class="slide" data-title="Partner parts">
+  <p class="kicker">Sahil's parts — the evidence engine</p>
+  <h2>My verdict is only as good<br>as <span style="color:var(--violet)">his evidence.</span></h2>
+  <div class="grid g3">
+    <div class="card"><span class="tag partner">Sahil</span><h3 style="margin-top:10px">👻 Ghost of Projects Past</h3><p>One Past Risk panel inside the ticket — plain language first: risk, why, next step. On <span class="mono">PLAT-33513</span> it surfaces the March Incident as <strong class="bad">HIGH</strong>, and it excludes the app's own verdict pages so it never cries wolf about itself.</p></div>
+    <div class="card"><span class="tag partner">Sahil</span><h3 style="margin-top:10px">🏠 Home &amp; Alerts</h3><p>Opens scoped to Shopping App v2.0 — not 1,600 legacy issues. Recommendation, alerts, and stories that open each module in place.</p></div>
+    <div class="card"><span class="tag partner">Sahil</span><h3 style="margin-top:10px">🧰 Tools · Seeder · MCP</h3><p>Judges with zero context seed the full scenario in one click. Five MCP tools expose the same release check to external agents — configured honestly, live connection verified separately.</p></div>
+  </div>
+  <p class="bigq">Ghost finds the past. Blast traces the future.<br><span class="accent">Courtroom decides. The Agent explains.</span></p>
+  <div class="notes"><b>Speaker notes — handoff (4:30–4:45)</b>One sentence each, then the line above — it's the whole architecture in twelve words. If Sahil presents his parts live, this is his intro slide; if you're solo, this covers him fairly in 15 seconds.</div>
+</section>
+
+<!-- 9 WHY IT WINS -->
+<section class="slide" data-title="Why it wins">
+  <p class="kicker">Against the winner pattern</p>
+  <h2>Check us against<br>the podium.</h2>
+  <p class="lede">Tap each line as you say it — this is the judging checklist, mapped to what past winners proved judges reward.</p>
+  <div id="checklist">
+    <button type="button" class="check"><span class="box">✓</span><span><strong>One painful workflow, complete</strong><small>Ship / don't ship, from first signal to a saved Confluence verdict — like FleetOps owned incident reporting.</small></span></button>
+    <button type="button" class="check"><span class="box">✓</span><span><strong>Deep in Atlassian, not beside it</strong><small>Jira project page + in-ticket panel + Confluence verdict + Rovo agent. Forge-hosted, Runs-on-Atlassian friendly — like Secure Notes.</small></span></button>
+    <button type="button" class="check"><span class="box">✓</span><span><strong>Visual, then verifiable</strong><small>Dependency chain you can see, every number linked to its ticket — the Compass Whiteboard lesson.</small></span></button>
+    <button type="button" class="check"><span class="box">✓</span><span><strong>Agent that acts, with guardrails</strong><small>Best Agents pattern from Frank. / Runbook Rabbit: scoped answers, evidence links, confirmation before writes, honest PARTIAL states.</small></span></button>
+    <button type="button" class="check"><span class="box">✓</span><span><strong>Zero-knowledge judge path</strong><small>Install link → seed in one click → ask "Can we ship today?" → verdict with evidence. No setup, no tribal knowledge.</small></span></button>
+  </div>
+  <div class="notes"><b>Speaker notes (4:45–5:00)</b>Don't oversell — tap through briskly. Each check names a past winner so judges hear "these students learned the assignment." End by returning to the stamp on the next slide.</div>
+</section>
+
+<!-- 10 CLOSE + DEPLOY -->
+<section class="slide" data-title="Close & deploy">
+  <p class="kicker">The verdict</p>
+  <h2>Shopping App v2.0:<br><span class="bad">delay to Monday.</span></h2>
+  <p class="lede">Payment API lands, checkout testing clears, the March pattern gets its verification step — then we ship, with the receipt to prove why. That's not a dashboard. <strong>That's a decision your team can defend.</strong></p>
+  <span class="stamp">Don't ship — delay</span>
+
+  <div class="judge-panel" style="margin-top:30px">
+    <h3>⚖️ Score it like a judge</h3>
+    <p id="finalCompare">You've seen the evidence. Cast your final call, score the entry, and copy your summary.</p>
+    <div class="choice-row" role="group" aria-label="Your final ship call">
+      <button type="button" class="choice" data-final="Ship it" aria-pressed="false">🚀 Ship it</button>
+      <button type="button" class="choice" data-final="Ship with conditions" aria-pressed="false">⚠️ Ship with conditions</button>
+      <button type="button" class="choice delay" data-final="Delay it" aria-pressed="false">🛑 Delay it</button>
+    </div>
+    <div class="score-grid">
+      <div class="score-row"><label>Problem &amp; impact <output id="out-impact">5/10</output></label><input type="range" min="1" max="10" step="1" value="5" data-score="Problem & impact" data-out="out-impact" aria-label="Score problem and impact"></div>
+      <div class="score-row"><label>Technical depth — Forge, Jira, Confluence, Rovo <output id="out-tech">5/10</output></label><input type="range" min="1" max="10" step="1" value="5" data-score="Technical depth" data-out="out-tech" aria-label="Score technical depth"></div>
+      <div class="score-row"><label>Agent quality — evidence, guardrails, honesty <output id="out-agent">5/10</output></label><input type="range" min="1" max="10" step="1" value="5" data-score="Agent quality" data-out="out-agent" aria-label="Score agent quality"></div>
+      <div class="score-row"><label>Judge experience — zero-knowledge path <output id="out-judge">5/10</output></label><input type="range" min="1" max="10" step="1" value="5" data-score="Judge experience" data-out="out-judge" aria-label="Score judge experience"></div>
+    </div>
+    <div class="overall">
+      <span class="num" id="overallNum">5.0</span>
+      <span style="color:var(--muted);line-height:1.5">your overall<br><strong style="color:var(--ink)" id="overallWord">Drag the sliders — be honest, we can take it.</strong></span>
+      <button type="button" class="btn" id="copySummary">📋 Copy my judge summary</button>
+    </div>
+    <p class="result-line" id="copyResult" aria-live="polite"></p>
+  </div>
+
+  <div class="grid g2" style="margin-top:30px">
+    <div class="card">
+      <h3>🎬 5-minute demo script</h3>
+      <div class="timeline" style="margin-top:14px">
+        <div class="t"><span class="when">0:00</span> — The question + the stamp</div>
+        <div class="t"><span class="when">0:30</span> — Three pains → three modules</div>
+        <div class="t"><span class="when">1:00</span> — Winner pattern, our template</div>
+        <div class="t"><span class="when">1:45</span> — <strong>Blast Radius</strong> live chain</div>
+        <div class="t"><span class="when">2:45</span> — <strong>Courtroom</strong> weighing + save verdict</div>
+        <div class="t"><span class="when">3:45</span> — <strong>Agent</strong>: “Can we ship today?”</div>
+        <div class="t"><span class="when">4:30</span> — Sahil's evidence engine</div>
+        <div class="t"><span class="when">4:45</span> — Podium checklist → verdict close</div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>🚀 Publish this deck on GitHub Pages</h3>
+      <p>This presentation is one self-contained <code>index.html</code> — no build step.</p>
+      <ol class="steps">
+        <li>Download the file below.</li>
+        <li>Put it in your repo as <code>index.html</code> (root, or a <code>docs/</code> folder) and push.</li>
+        <li>Repo <strong>Settings → Pages</strong> → Source: <strong>Deploy from a branch</strong> → pick the branch/folder → Save.</li>
+        <li>Your deck goes live at <code>https://&lt;username&gt;.github.io/&lt;repo&gt;/</code> in about a minute.</li>
+      </ol>
+      <button type="button" class="btn green" id="downloadBtn">⬇ Download index.html</button>
+      <p style="font-size:13.5px">Presenting tips: arrow keys / space to move · <code>N</code> for speaker notes · timer up top is set to 5:00.</p>
+    </div>
+  </div>
+  <div class="notes"><b>Speaker notes — close</b>Land on the decision, not the feature list. "Delay to Monday" shows the product has the courage to say no — and the evidence to back it. Then invite judges to try the install link and ask the agent themselves.</div>
+</section>
+
+</main>
+
+<div class="mission-dock">
+  <div class="mission-panel" id="missionPanel" role="dialog" aria-label="Judge missions">
+    <h3>⚖️ Judge missions</h3>
+    <p>Five hands-on checks, one per idea. Finish them all and you've tested the product, not just heard about it.</p>
+    <ul class="mission-list">
+      <li data-mission="call"><span class="m-box">✓</span><span><strong>Make your call</strong> — ship or delay, before the evidence (slide 1)</span></li>
+      <li data-mission="blast"><span class="m-box">✓</span><span><strong>Break the chain</strong> — push Payment API to 7 days late (Blast Radius)</span></li>
+      <li data-mission="court"><span class="m-box">✓</span><span><strong>Flip the verdict</strong> — get the Courtroom score to 45+ (Ticket Courtroom)</span></li>
+      <li data-mission="agent"><span class="m-box">✓</span><span><strong>Interrogate the agent</strong> — ask it anything (Agent demo)</span></li>
+      <li data-mission="score"><span class="m-box">✓</span><span><strong>Score the entry</strong> — final call + scorecard (last slide)</span></li>
+    </ul>
+  </div>
+  <button type="button" class="mission-pill" id="missionPill" aria-expanded="false">⚖️ Judge missions · 0/5</button>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<nav class="nav" aria-label="Slide navigation">
+  <button type="button" class="navbtn" id="prevBtn">← Back</button>
+  <div class="dots" id="dots"></div>
+  <span class="counter" id="counter">1 / 10</span>
+  <button type="button" class="navbtn primary" id="nextBtn">Next →</button>
+</nav>
+
+<script>
+(function(){
+  "use strict";
+  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  var dotsBox = document.getElementById("dots");
+  var idx = 0;
+  slides.forEach(function(s,i){
+    var d = document.createElement("button");
+    d.type = "button"; d.className = "dot"; d.textContent = i+1;
+    d.title = s.getAttribute("data-title") || ("Slide "+(i+1));
+    d.setAttribute("aria-label","Go to slide "+(i+1)+": "+d.title);
+    d.addEventListener("click", function(){ go(i); });
+    dotsBox.appendChild(d);
+  });
+  var dots = Array.prototype.slice.call(dotsBox.children);
+  function go(i){
+    idx = Math.max(0, Math.min(slides.length-1, i));
+    slides.forEach(function(s,j){ s.classList.toggle("active", j===idx); });
+    dots.forEach(function(d,j){ d.classList.toggle("on", j===idx); });
+    document.getElementById("counter").textContent = (idx+1)+" / "+slides.length;
+    document.getElementById("progress").style.width = ((idx+1)/slides.length*100)+"%";
+    document.getElementById("prevBtn").disabled = idx===0;
+    document.getElementById("nextBtn").disabled = idx===slides.length-1;
+    window.scrollTo({top:0, behavior:"smooth"});
+  }
+  document.getElementById("prevBtn").addEventListener("click", function(){ go(idx-1); });
+  document.getElementById("nextBtn").addEventListener("click", function(){ go(idx+1); });
+  document.addEventListener("keydown", function(e){
+    if(e.target && (e.target.tagName==="INPUT" || e.target.tagName==="TEXTAREA")) return;
+    if(e.key==="ArrowRight" || e.key===" " || e.key==="PageDown"){ e.preventDefault(); go(idx+1); }
+    else if(e.key==="ArrowLeft" || e.key==="PageUp"){ e.preventDefault(); go(idx-1); }
+    else if(e.key==="Home"){ go(0); }
+    else if(e.key==="End"){ go(slides.length-1); }
+    else if(e.key==="n" || e.key==="N"){ toggleNotes(); }
+  });
+  var touchX = null;
+  document.addEventListener("touchstart", function(e){ touchX = e.changedTouches[0].clientX; }, {passive:true});
+  document.addEventListener("touchend", function(e){
+    if(touchX===null) return;
+    var dx = e.changedTouches[0].clientX - touchX;
+    if(Math.abs(dx) > 70){ go(idx + (dx<0 ? 1 : -1)); }
+    touchX = null;
+  }, {passive:true});
+
+  function toggleNotes(){
+    var on = document.body.classList.toggle("show-notes");
+    document.getElementById("notesBtn").setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  document.getElementById("notesBtn").addEventListener("click", toggleNotes);
+  document.getElementById("fsBtn").addEventListener("click", function(){
+    if(document.fullscreenElement){ document.exitFullscreen(); }
+    else if(document.documentElement.requestFullscreen){ document.documentElement.requestFullscreen(); }
+  });
+
+  /* timer */
+  var remain = 300, timerId = null;
+  var timerEl = document.getElementById("timer"), timerBtn = document.getElementById("timerBtn");
+  function drawTimer(){
+    var m = Math.floor(Math.abs(remain)/60), s = Math.abs(remain)%60;
+    timerEl.textContent = (remain<0?"-":"")+m+":"+(s<10?"0":"")+s;
+    timerEl.classList.toggle("over", remain<0);
+  }
+  timerBtn.addEventListener("click", function(){
+    if(timerId){ clearInterval(timerId); timerId=null; timerBtn.textContent="▶ Timer"; return; }
+    timerBtn.textContent="⏸ Pause";
+    timerId = setInterval(function(){ remain--; drawTimer(); }, 1000);
+  });
+  timerEl.addEventListener("click", function(){ remain=300; drawTimer(); });
+  drawTimer();
+
+  /* module highlight */
+  var segBtns = document.querySelectorAll(".seg button");
+  segBtns.forEach(function(b){
+    b.addEventListener("click", function(){
+      segBtns.forEach(function(x){ x.setAttribute("aria-pressed", x===b ? "true":"false"); });
+      var who = b.getAttribute("data-who");
+      document.querySelectorAll(".module").forEach(function(m){
+        m.classList.toggle("dim", who!=="all" && m.getAttribute("data-owner")!==who);
+      });
+    });
+  });
+
+  /* ---------- Blast Radius ---------- */
+  var nodeStories = [
+    "<strong>PLAT-33510 · Payment API</strong> — the source. In Progress and late against the release plan. Everything below inherits its delay unless a buffer absorbs it.",
+    "<strong>PLAT-33511 · Checkout testing</strong> — blocked by Payment API. Testing can't start on an API that isn't there; Ghost also surfaces the March Incident here.",
+    "<strong>PLAT-33512 · Release v2.0</strong> — the ship gate. It waits on checkout testing, so its date moves only when the delay eats through the buffer.",
+    "<strong>PLAT-33514 · Friday sale announcement</strong> — marketing's date is chained to the release. Announce before you can ship and you've promised what you can't deliver.",
+    "<strong>PLAT-33513 · One-click payment</strong> — also blocked by Payment API, and Ghost flags the March double-charge pattern as HIGH. This is the ticket where past and future collide."
+  ];
+  var nodes = Array.prototype.slice.call(document.querySelectorAll(".node"));
+  var detail = document.getElementById("nodeDetail");
+  function selectNode(i){
+    nodes.forEach(function(n,j){ n.classList.toggle("sel", i===j); });
+    detail.innerHTML = nodeStories[i];
+  }
+  nodes.forEach(function(n,i){ n.addEventListener("click", function(){ selectNode(i); }); });
+  selectNode(0);
+
+  var delayEl = document.getElementById("delay"), bufferEl = document.getElementById("buffer");
+  function blast(){
+    var d = parseInt(delayEl.value,10), buf = bufferEl.checked ? 2 : 0;
+    var slip = Math.max(0, d - buf);              // days the release actually moves
+    var impacted = d===0 ? 0 : (slip===0 ? 0 : Math.min(4, 1 + slip));
+    var absorbed = d===0 ? 0 : Math.max(0, Math.min(2, 4 - impacted - (slip>0?1:0)));
+    if(d>0 && slip===0) absorbed = 2;
+    var risk = d===0 ? "LOW" : (slip===0 ? "MEDIUM" : (slip<=2 ? "HIGH" : "CRITICAL"));
+    document.getElementById("delayVal").textContent = d + (d===1?" day":" days");
+    document.getElementById("lateLabel").textContent = d===0 ? "on time" : d+"d late";
+    document.getElementById("statAffected").textContent = d===0 ? "0" : "4";
+    document.getElementById("statImpacted").textContent = impacted;
+    document.getElementById("statAbsorbed").textContent = absorbed;
+    var riskEl = document.getElementById("statRisk");
+    riskEl.textContent = risk;
+    riskEl.className = risk==="LOW" ? "good" : risk==="MEDIUM" ? "warn" : "bad";
+    document.getElementById("blastReadout").textContent =
+      d===0 ? "Release holds its date." :
+      slip===0 ? "Buffer absorbs it — release date holds, margin gone." :
+      "Release slips "+slip+" day"+(slip===1?"":"s")+" → delay to Monday.";
+    nodes.forEach(function(n,i){
+      n.classList.remove("late","hit","safe");
+      if(i===0){ n.classList.add(d>0 ? "late" : "safe"); }
+      else if(d===0){ n.classList.add("safe"); }
+      else if(i===1 || i===4){ n.classList.add("hit"); }
+      else { n.classList.add(slip>0 ? "hit" : "safe"); }
+    });
+  }
+  delayEl.addEventListener("input", blast);
+  bufferEl.addEventListener("change", blast);
+  blast();
+
+  /* ---------- Courtroom ---------- */
+  var shipEvidence = [
+    {t:"Checkout verification plan exists in Confluence", pts:14, on:true},
+    {t:"Launch operations checklist drafted", pts:10, on:true},
+    {t:"Most of the 20-issue scope is on track", pts:16, on:true},
+    {t:"Friday sale announcement is ready to send", pts:8, on:true}
+  ];
+  var dontEvidence = [
+    {t:"PLAT-33510 Payment API is 3 days late and blocks the chain", pts:-22, on:true},
+    {t:"March Incident pattern repeats on PLAT-33513 (Ghost: HIGH)", pts:-18, on:true},
+    {t:"Checkout testing (PLAT-33511) cannot start yet", pts:-14, on:true},
+    {t:"2 high-risk items open in scope", pts:-10, on:true}
+  ];
+  function renderEv(list, boxId, cls){
+    var box = document.getElementById(boxId);
+    box.innerHTML = "";
+    list.forEach(function(ev,i){
+      var b = document.createElement("button");
+      b.type="button"; b.className = "ev" + (ev.on ? "" : " off");
+      b.setAttribute("aria-pressed", ev.on ? "true":"false");
+      b.innerHTML = '<span class="box">'+(ev.on?"✓":"")+'</span><span>'+ev.t+'</span><span class="pts '+cls+'">'+(ev.pts>0?"+":"")+ev.pts+'</span>';
+      b.addEventListener("click", function(){ ev.on = !ev.on; court(); });
+      box.appendChild(b);
+    });
+  }
+  var verdict = {label:"Don't ship — delay", score:24};
+  function court(){
+    renderEv(shipEvidence,"shipEv","good");
+    renderEv(dontEvidence,"dontEv","bad");
+    var score = 40;
+    shipEvidence.concat(dontEvidence).forEach(function(ev){ if(ev.on) score += ev.pts; });
+    score = Math.max(2, Math.min(98, score));
+    document.getElementById("scoreText").textContent = score;
+    var arc = document.getElementById("gaugeArc");
+    arc.style.strokeDashoffset = String(452 - 452*score/100);
+    arc.style.stroke = score>=70 ? "#2ee6a8" : score>=45 ? "#ffb224" : "#ff5c5c";
+    var stamp = document.getElementById("courtStamp");
+    var why = document.getElementById("courtWhy");
+    if(score>=70){
+      verdict = {label:"Ship it", score:score};
+      stamp.textContent = "Ship it"; stamp.classList.add("ship");
+      why.textContent = "The evidence holds up: blockers cleared, past-incident pattern addressed. Ship — and the saved verdict shows exactly what convinced you.";
+    } else if(score>=45){
+      verdict = {label:"Ship with conditions", score:score};
+      stamp.textContent = "Ship with conditions"; stamp.classList.remove("ship");
+      stamp.style.borderColor = "var(--amber)"; stamp.style.color = "var(--amber)";
+      why.textContent = "Close, but the conditions are the point: name them, assign them, and save them with the verdict so they can't quietly evaporate.";
+    } else {
+      verdict = {label:"Don't ship — delay", score:score};
+      stamp.textContent = "Don't ship — delay"; stamp.classList.remove("ship");
+      stamp.style.borderColor = ""; stamp.style.color = "";
+      why.textContent = "A late blocker on the critical chain plus a repeated March Incident pattern. Delay to Monday, land Payment API, run checkout verification — then re-weigh.";
+    }
+    if(score>=70){ stamp.style.borderColor=""; stamp.style.color=""; }
+    document.getElementById("savedPage").style.display = "none";
+  }
+  court();
+  document.getElementById("resetCourt").addEventListener("click", function(){
+    shipEvidence.concat(dontEvidence).forEach(function(ev){ ev.on = true; });
+    court();
+  });
+  document.getElementById("saveVerdict").addEventListener("click", function(){
+    var box = document.getElementById("savedPage");
+    var blockers = dontEvidence.filter(function(e){return e.on;}).map(function(e){return "<li>"+e.t+"</li>";}).join("");
+    box.innerHTML = "<strong>📄 Confluence — Release Verdict · Shopping App v2.0</strong><br>"+
+      "Decision: <strong>"+verdict.label+"</strong> · Readiness <strong>"+verdict.score+"/100</strong>"+
+      (verdict.score<45 ? " · Target: <strong>Delay to Monday</strong>" : "")+
+      "<br>Evidence weighed at save time:"+(blockers ? "<ul style='margin:6px 0 0;padding-left:20px'>"+blockers+"</ul>" : " no open blockers.")+
+      "<br><span style='color:var(--faint)'>Saved with its reasoning — anyone can audit why, months later. (Demo preview; in the app this writes the real page after your review.)</span>";
+    box.style.display = "block";
+  });
+
+  /* ---------- Agent ---------- */
+  var scripts = {
+    ship: {q:"Can we ship today?", steps:[
+      ["Step 1 · Scope","Scoping to <strong>Shopping App v2.0</strong> — 20 issues, <span class='mono'>PLAT-33510–33529</span>. Ignoring 1,600 legacy issues outside the release."],
+      ["Step 2 · Jira scan","<strong>PLAT-33510 Payment API is 3 days late</strong> and blocks checkout testing, the release gate, and the sale announcement — chain affects <strong>4 downstream</strong>."],
+      ["Step 3 · Confluence check","Found the <a href='#' onclick='return false'>March Incident</a> page. Its double-charge pattern matches <strong>PLAT-33513 One-click payment</strong> — Ghost rates this <strong class='bad'>HIGH</strong>."],
+      ["Step 4 · Courtroom","Weighing both cases: readiness <strong>24/100</strong>, 2 high-risk items open. The Don't-Ship case wins on evidence, not volume."],
+      ["Verdict","<strong>Don't ship today — delay to Monday.</strong> Land Payment API, run checkout verification against the March pattern, then ship. Full evidence: <a href='#' onclick='return false'>March Incident</a> · <a href='#' onclick='return false'>Checkout Verification Plan</a> · <a href='#' onclick='return false'>PLAT-33510</a>.",
+       "rescue"]
+    ]},
+    risk: {q:"What's our biggest risk?", steps:[
+      ["Step 1 · Scan","Checking Blast Radius and Ghost across the 20-issue scope…"],
+      ["Step 2 · Blast","<strong>PLAT-33510</strong> is the single point of failure: 3 days late, 4 downstream affected, buffer nearly gone."],
+      ["Step 3 · Ghost","And it's not just schedule risk — <strong>PLAT-33513</strong> repeats the <a href='#' onclick='return false'>March Incident</a> double-charge pattern. Shipping on time but repeating March is worse than shipping Monday."],
+      ["Answer","<strong>Biggest risk: the payment path.</strong> Schedule (33510) and history (33513) point at the same place. Fix that, and the verdict changes."]
+    ]},
+    fix: {q:"What would make this shippable?", steps:[
+      ["Step 1 · Courtroom","Re-weighing: you're at <strong>24/100</strong>. Ship needs ≥70. Here's the shortest path there:"],
+      ["Step 2 · Rescue plan","<strong>1.</strong> Land Payment API (clears the blocker chain, +36). <strong>2.</strong> Run checkout verification against the March pattern (+18). <strong>3.</strong> Re-run the Courtroom and save the new verdict."],
+      ["Step 3 · Projected","That projects to <strong class='good'>~78/100 — Ship</strong>, realistically Monday. Want me to draft the rescue tasks? I won't write anything until you confirm.", "rescue"]
+    ]}
+  };
+  var chat = document.getElementById("chat");
+  var nextBtn = document.getElementById("agentNext"), autoBtn = document.getElementById("agentAuto");
+  var current = null, stepIdx = 0, autoId = null;
+  function addMsg(cls, html){
+    var d = document.createElement("div");
+    d.className = "msg "+cls; d.innerHTML = html;
+    chat.appendChild(d);
+    d.scrollIntoView({behavior:"smooth", block:"nearest"});
+    return d;
+  }
+  function stopAuto(){ if(autoId){ clearInterval(autoId); autoId=null; autoBtn.textContent="▶ Play all"; } }
+  function startScript(key){
+    stopAuto();
+    current = scripts[key]; stepIdx = 0;
+    chat.innerHTML = "";
+    addMsg("user", current.q);
+    nextBtn.disabled = false; autoBtn.disabled = false;
+    nextStep();
+  }
+  function nextStep(){
+    if(!current || stepIdx >= current.steps.length){ nextBtn.disabled = true; autoBtn.disabled = true; stopAuto(); return; }
+    var typing = addMsg("agent", '<span class="typing"><i></i><i></i><i></i></span>');
+    nextBtn.disabled = true;
+    setTimeout(function(){
+      var s = current.steps[stepIdx++];
+      var html = '<span class="step">'+s[0]+'</span>'+s[1];
+      if(s[2]==="rescue"){
+        html += '<div class="confirmrow show" style="margin-top:12px">'+
+          '<button type="button" class="btn green" data-confirm="yes">✓ Confirm — draft rescue tasks</button>'+
+          '<button type="button" class="btn ghost" data-confirm="no">Not yet</button></div>';
+      }
+      typing.innerHTML = html;
+      typing.scrollIntoView({behavior:"smooth", block:"nearest"});
+      var btns = typing.querySelectorAll("[data-confirm]");
+      btns.forEach(function(b){
+        b.addEventListener("click", function(){
+          btns.forEach(function(x){ x.disabled = true; });
+          addMsg("agent", b.getAttribute("data-confirm")==="yes"
+            ? "<span class='step'>Confirmed by you</span>Drafting rescue tasks for Payment API + checkout verification, linked to the verdict evidence. <strong>Nothing was written before your confirmation.</strong> (Demo — in the app these land in Jira.)"
+            : "<span class='step'>Held</span>No writes made. The verdict and evidence stay saved in Confluence for when you're ready.");
+        });
+      });
+      nextBtn.disabled = stepIdx >= current.steps.length;
+      if(stepIdx >= current.steps.length){ autoBtn.disabled = true; stopAuto(); }
+    }, 650);
+  }
+  document.querySelectorAll("[data-prompt]").forEach(function(b){
+    b.addEventListener("click", function(){ startScript(b.getAttribute("data-prompt")); });
+  });
+  nextBtn.addEventListener("click", nextStep);
+  autoBtn.addEventListener("click", function(){
+    if(autoId){ stopAuto(); return; }
+    autoBtn.textContent = "⏸ Pause";
+    autoId = setInterval(function(){
+      if(!nextBtn.disabled) nextStep();
+      if(stepIdx >= (current ? current.steps.length : 0)) stopAuto();
+    }, 1900);
+  });
+  document.getElementById("agentReset").addEventListener("click", function(){
+    stopAuto(); current = null; stepIdx = 0;
+    nextBtn.disabled = true; autoBtn.disabled = true;
+    chat.innerHTML = '<div class="msg agent"><span class="step">Release Verdict Agent · ready</span>Ask me about <strong>Shopping App v2.0</strong> — or tap a prompt above. I check live Jira and Confluence evidence before I answer.</div>';
+  });
+
+  /* checklist */
+  document.querySelectorAll(".check").forEach(function(c){
+    c.addEventListener("click", function(){ c.classList.toggle("done"); });
+  });
+
+  /* download this deck as a standalone index.html for GitHub Pages */
+  document.getElementById("downloadBtn").addEventListener("click", function(){
+    var html = "<!doctype html>\n" + document.documentElement.outerHTML;
+    var blob = new Blob([html], {type:"text/html"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "index.html";
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  });
+
+  /* ---------- Judge interactivity ---------- */
+  var missions = {call:false, blast:false, court:false, agent:false, score:false};
+  var missionNames = {call:"Make your call", blast:"Break the chain", court:"Flip the verdict", agent:"Interrogate the agent", score:"Score the entry"};
+  var toastEl = document.getElementById("toast"), toastId = null;
+  function toast(text){
+    toastEl.textContent = text;
+    toastEl.classList.add("show");
+    if(toastId) clearTimeout(toastId);
+    toastId = setTimeout(function(){ toastEl.classList.remove("show"); }, 3200);
+  }
+  function missionCount(){ return Object.keys(missions).filter(function(k){ return missions[k]; }).length; }
+  function completeMission(key){
+    if(missions[key]) return;
+    missions[key] = true;
+    var li = document.querySelector('[data-mission="'+key+'"]');
+    if(li) li.classList.add("done");
+    var n = missionCount();
+    var pill = document.getElementById("missionPill");
+    pill.textContent = (n===5 ? "🏆 Judge-tested · 5/5" : "⚖️ Judge missions · "+n+"/5");
+    pill.classList.toggle("done", n===5);
+    toast(n===5 ? "🏆 All 5 missions done — you've tested Release Verdict like a judge." :
+                  "✓ Mission done: "+missionNames[key]+" ("+n+"/5)");
+  }
+  var missionPanel = document.getElementById("missionPanel");
+  document.getElementById("missionPill").addEventListener("click", function(){
+    var open = missionPanel.classList.toggle("open");
+    this.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+
+  /* judge mode toggle: judges get missions+hints, presenters get timer+notes */
+  var judgeBtn = document.getElementById("judgeBtn");
+  judgeBtn.addEventListener("click", function(){
+    var on = document.body.classList.toggle("judge-mode");
+    judgeBtn.textContent = on ? "⚖️ Judge mode: on" : "🎤 Presenter mode";
+    judgeBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    if(!on) missionPanel.classList.remove("open");
+    toast(on ? "Judge mode: missions and try-it hints on." : "Presenter mode: timer and speaker notes (N) are back.");
+  });
+
+  /* opening poll */
+  var initialCall = null, finalCall = null;
+  document.querySelectorAll("[data-call]").forEach(function(b){
+    b.addEventListener("click", function(){
+      document.querySelectorAll("[data-call]").forEach(function(x){ x.setAttribute("aria-pressed", x===b ? "true":"false"); });
+      initialCall = b.getAttribute("data-call");
+      document.getElementById("callResult").innerHTML =
+        initialCall==="Need evidence"
+          ? "<strong>Exactly the right instinct</strong> — and exactly what Release Verdict exists for. Let's go get the evidence."
+          : "Locked in: <strong>"+initialCall+"</strong>. Remember that feeling — we'll check at the end whether the evidence agrees with you.";
+      completeMission("call");
+    });
+  });
+  document.getElementById("judgeStart").addEventListener("click", function(){ go(1); });
+
+  /* clickable past winners */
+  var winnerLessons = [
+    "<strong>Secure Notes for Jira → our lesson:</strong> keep the decision inside Atlassian with an audit trail. Our verdict is saved to Confluence with its reasoning attached — no side-channel spreadsheets.",
+    "<strong>Frank. → our lesson:</strong> Jira + Confluence + Rovo as one permission-aware experience. Our agent answers from both, with links, and never writes without confirmation.",
+    "<strong>Compass Whiteboard → our lesson:</strong> make relationships visual. Blast Radius draws the dependency chain so a judge sees the blast in seconds, then clicks through to proof.",
+    "<strong>Runbook Rabbit → our lesson:</strong> the agent reads context and proposes the next action in-workflow. Ours proposes a rescue plan — and waits for a human yes.",
+    "<strong>FleetOps → our lesson:</strong> one urgent workflow, structured capture, anchored in Atlassian. Ours is the ship/don't-ship decision, captured as a structured verdict.",
+    "<strong>Images for Confluence → our lesson:</strong> one painful everyday job, seamless where work lives, Forge-hosted. Ours lives on the Jira project page and inside the ticket."
+  ];
+  document.querySelectorAll(".winner").forEach(function(card, i){
+    card.setAttribute("role","button"); card.setAttribute("tabindex","0");
+    card.setAttribute("aria-label","Show the lesson from this past winner");
+    function pick(){
+      document.querySelectorAll(".winner").forEach(function(c){ c.classList.toggle("sel", c===card); });
+      document.getElementById("winnerDetail").innerHTML = winnerLessons[i] || "";
+    }
+    card.addEventListener("click", pick);
+    card.addEventListener("keydown", function(e){ if(e.key==="Enter" || e.key===" "){ e.preventDefault(); pick(); } });
+  });
+
+  /* module cards jump to their demo */
+  var moduleTargets = [4,5,6,7,7,7];
+  var moduleLabels = ["Try Blast Radius →","Try the Courtroom →","Ask the Agent →","See the evidence engine →","See the evidence engine →","See the evidence engine →"];
+  document.querySelectorAll(".module").forEach(function(card, i){
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "btn ghost trybtn"; b.textContent = moduleLabels[i];
+    b.addEventListener("click", function(){ go(moduleTargets[i]); });
+    card.appendChild(b);
+  });
+
+  /* blast presets + mission */
+  document.querySelectorAll("[data-preset]").forEach(function(b){
+    b.addEventListener("click", function(){
+      delayEl.value = b.getAttribute("data-preset");
+      blast();
+      if(parseInt(delayEl.value,10) >= 7) completeMission("blast");
+    });
+  });
+  delayEl.addEventListener("input", function(){
+    if(parseInt(delayEl.value,10) >= 7) completeMission("blast");
+  });
+
+  /* courtroom: flip detection + judge vote */
+  ["shipEv","dontEv"].forEach(function(id){
+    document.getElementById(id).addEventListener("click", function(){
+      setTimeout(function(){
+        if(parseInt(document.getElementById("scoreText").textContent,10) >= 45) completeMission("court");
+      }, 30);
+    });
+  });
+  document.querySelectorAll("[data-vote]").forEach(function(b){
+    b.addEventListener("click", function(){
+      document.querySelectorAll("[data-vote]").forEach(function(x){ x.setAttribute("aria-pressed", x===b ? "true":"false"); });
+      var mine = b.getAttribute("data-vote");
+      document.getElementById("voteResult").innerHTML = mine === verdict.label
+        ? "<strong>You agree with the evidence</strong> ("+verdict.score+"/100 → "+verdict.label+"). In the app, that agreement — and the exhibits behind it — is what gets saved."
+        : "You voted <strong>"+mine+"</strong>; the exhibits currently say <strong>"+verdict.label+"</strong> ("+verdict.score+"/100). Toggle exhibits until they match your judgement — that gap is exactly what the Courtroom makes visible.";
+    });
+  });
+
+  /* agent: prompt chips count, plus free-text questions */
+  document.querySelectorAll("[data-prompt]").forEach(function(b){
+    b.addEventListener("click", function(){ completeMission("agent"); });
+  });
+  function escapeHtml(t){
+    return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+  var agentAnswers = [
+    [/ghost|march|incident|past|history|double/, "Ghost of Projects Past", "Ghost checks every ticket against past incidents in Confluence. On <strong>PLAT-33513 One-click payment</strong> it found the <strong>March Incident</strong> double-charge pattern and flagged it <strong class='bad'>HIGH</strong> — inside the ticket, in plain language: risk, why, next step. It also excludes the app's own verdict pages, so it never flags itself."],
+    [/blast|depend|chain|late|delay|block/, "Blast Radius", "<strong>PLAT-33510 Payment API</strong> is 3 days late and the chain affects <strong>4 downstream</strong>: checkout testing, the release gate, the sale announcement, and one-click payment. With the 2-day buffer, the release still slips — try the slider on the Blast Radius slide and watch impacted vs. buffer-absorbed."],
+    [/court|verdict|score|evidence|weigh|decide/, "Ticket Courtroom", "The Courtroom weighs both cases from live evidence: readiness is <strong>24/100</strong> right now, so the verdict is <strong>Don't ship — delay</strong>. Every exhibit is toggleable and auditable, and the saved Confluence verdict lists the blockers instead of hiding them."],
+    [/mcp|external|tool|api/, "Tools & MCP", "Five MCP tools expose the same release check to external agents, so the verdict isn't trapped in one UI. Honest status: the tools are configured; live connection is verified separately — we label that instead of pretending."],
+    [/seed|install|try|demo|judge|start|setup/, "Zero-knowledge path", "A judge with zero context: install from the Sharing link, seed the Shopping App v2.0 scenario in one click, then ask me <strong>“Can we ship today?”</strong> You get the verdict with evidence links — no setup, no tribal knowledge."],
+    [/who|team|khushal|sahil|built|partner/, "The team", "<strong>Khushal</strong> built Blast Radius, Ticket Courtroom, and this agent demo. <strong>Sahil</strong> built Ghost of Projects Past, Home &amp; Alerts, and Tools/Seeder/MCP. Ghost finds the past, Blast traces the future, Courtroom decides, I explain."],
+    [/confluence|save|page|record|audit/, "Saved verdict", "When a verdict is saved, it lands in Confluence with the decision, readiness score, target (<strong>Delay to Monday</strong>), and the blockers that were weighed. Months later, anyone can audit why — that's the receipt."],
+    [/rovo|agent|write|confirm|trust|safe/, "How I work", "I scope the release, scan Jira, check Confluence, run Blast and Courtroom, then answer with evidence links. <strong>I never write without your confirmation</strong>, and when team data is unavailable I say <strong>PARTIAL</strong> instead of guessing."],
+    [/ship|ready|today|friday|monday/, "Verdict", "<strong>Don't ship today — delay to Monday.</strong> Payment API is 3 days late on the critical chain and PLAT-33513 repeats the March Incident pattern (24/100, 2 high-risk items). Land the API, run checkout verification, then ship with the receipt to prove why."]
+  ];
+  document.getElementById("askForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var input = document.getElementById("askInput");
+    var q = input.value.trim();
+    if(!q) return;
+    stopAuto(); current = null; stepIdx = 0;
+    nextBtn.disabled = true; autoBtn.disabled = true;
+    addMsg("user", escapeHtml(q));
+    input.value = "";
+    completeMission("agent");
+    var typing = addMsg("agent", '<span class="typing"><i></i><i></i><i></i></span>');
+    setTimeout(function(){
+      var lower = q.toLowerCase(), found = null;
+      for(var i=0;i<agentAnswers.length;i++){ if(agentAnswers[i][0].test(lower)){ found = agentAnswers[i]; break; } }
+      typing.innerHTML = found
+        ? '<span class="step">'+found[1]+'</span>'+found[2]
+        : '<span class="step">Release Verdict Agent</span>Good question — in the live app I\'d check Jira and Confluence before answering. Here, try asking about <strong>risk, Ghost, Blast Radius, the Courtroom score, MCP, or how to try the app</strong> — or tap “Can we ship today?” above for the full trace.';
+      typing.scrollIntoView({behavior:"smooth", block:"nearest"});
+    }, 700);
+  });
+
+  /* final call + scorecard */
+  function updateCompare(){
+    var el = document.getElementById("finalCompare");
+    if(initialCall && finalCall){
+      el.innerHTML = initialCall === finalCall
+        ? "You opened with <strong style='color:var(--ink)'>"+initialCall+"</strong> and the evidence kept you there. That confirmation — with receipts — is the product."
+        : "You opened with <strong style='color:var(--ink)'>"+initialCall+"</strong> and finished at <strong style='color:var(--ink)'>"+finalCall+"</strong>. Evidence changed a judge's call: that's Release Verdict working exactly as designed.";
+    } else if(finalCall){
+      el.innerHTML = "Final call locked: <strong style='color:var(--ink)'>"+finalCall+"</strong>. Now score the entry below.";
+    }
+  }
+  document.querySelectorAll("[data-final]").forEach(function(b){
+    b.addEventListener("click", function(){
+      document.querySelectorAll("[data-final]").forEach(function(x){ x.setAttribute("aria-pressed", x===b ? "true":"false"); });
+      finalCall = b.getAttribute("data-final");
+      updateCompare();
+      completeMission("score");
+    });
+  });
+  var scoreInputs = Array.prototype.slice.call(document.querySelectorAll("[data-score]"));
+  function updateScores(){
+    var total = 0;
+    scoreInputs.forEach(function(inp){
+      total += parseInt(inp.value,10);
+      document.getElementById(inp.getAttribute("data-out")).textContent = inp.value+"/10";
+    });
+    var avg = total / scoreInputs.length;
+    document.getElementById("overallNum").textContent = avg.toFixed(1);
+    document.getElementById("overallWord").textContent =
+      avg>=8.5 ? "Podium material. 🏆" : avg>=7 ? "Strong finalist energy." :
+      avg>=5.5 ? "Solid — with notes we'd love to hear." : avg>=4 ? "Tough room. Tell us what to fix first." :
+      "Ouch. The Courtroom accepts the verdict.";
+    return avg;
+  }
+  scoreInputs.forEach(function(inp){
+    inp.addEventListener("input", function(){ updateScores(); completeMission("score"); });
+  });
+  updateScores();
+  document.getElementById("copySummary").addEventListener("click", function(){
+    var lines = ["⚖️ My Release Verdict judge summary",
+      "Opening call: " + (initialCall || "(skipped)"),
+      "Final call: " + (finalCall || "(not cast)"),
+      "Courtroom evidence score: " + verdict.score + "/100 → " + verdict.label];
+    scoreInputs.forEach(function(inp){ lines.push(inp.getAttribute("data-score") + ": " + inp.value + "/10"); });
+    lines.push("Overall: " + updateScores().toFixed(1) + "/10");
+    lines.push("Judge missions completed: " + missionCount() + "/5");
+    var text = lines.join("\n");
+    var done = function(){ document.getElementById("copyResult").innerHTML = "<strong>Copied.</strong> Paste it anywhere — that's your judge summary."; };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, function(){ fallbackCopy(); });
+    } else { fallbackCopy(); }
+    function fallbackCopy(){
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try{ document.execCommand("copy"); done(); }
+      catch(err){ document.getElementById("copyResult").textContent = text; }
+      ta.remove();
+    }
+  });
+
+
+  go(0);
+})();
+</script>
+</body>
+</html>
