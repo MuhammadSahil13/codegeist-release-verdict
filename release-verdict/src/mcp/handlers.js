@@ -65,15 +65,23 @@ export async function matchActiveStoryTool(payload = {}) {
 }
 
 export async function startOrUpdateStoryTool(payload = {}) {
-  const input = payload.payload || payload;
+  const input = payload?.payload || payload || {};
+  if (input.confirmed !== true) {
+    return { contract: 'StoryUpdate/v1', error: 'Confirm this exact Jira change before proceeding.' };
+  }
   try {
     return await startOrUpdateStory({
+      confirmed: input.confirmed,
       issueKey: input.issueKey,
-      transitionToInProgress: Boolean(input.transitionToInProgress),
+      transitionToInProgress: input.transitionToInProgress === true,
       comment: input.comment || '',
       mitigationNote: input.mitigationNote || '',
     });
   } catch (error) {
-    return { contract: 'StoryUpdate/v1', error: error?.message || 'Could not update Jira story.' };
+    return {
+      contract: 'StoryUpdate/v1',
+      error: error?.message || 'Could not update Jira story.',
+      actionsTaken: Array.isArray(error?.actionsTaken) ? error.actionsTaken : [],
+    };
   }
 }

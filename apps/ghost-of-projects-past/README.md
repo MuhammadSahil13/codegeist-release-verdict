@@ -11,12 +11,9 @@ install it as well to enable Confluence history search.
 ## Use with Release Verdict
 
 Judges should install the integrated `release-verdict` app only; this standalone
-app is optional. If both are installed, Jira shows two Ghost panels per ticket.
-They agree on the match count, evidence, snippets, banner and "Mitigation check"
-controls because both render from `packages/ghost-core/` (matching in
-`index.mjs`/`analysis.mjs`, wording in `labels.mjs`) and save to the same Jira
-issue property. Only the integrated app adds Teamwork Graph related-work lines.
-`src/frontend/index.jsx` mirrors the integrated Ghost panel; a test in
+app is optional for development. If both are installed, Jira can show two
+in-ticket results, so do not install both for the one-result ticket experience.
+`src/frontend/index.jsx` mirrors the integrated Past Risk Check UI; a test in
 `release-verdict/test/partial-views.test.mjs` fails if they drift apart.
 
 ## Development

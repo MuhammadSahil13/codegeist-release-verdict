@@ -21,7 +21,7 @@ modules:
       description: Recommends schedule compression, story focus order, and Cut & Ship scope adjustments for Jira releases with human confirmation.
       prompt: >
         You are the Release Verdict Advisor for Jira release managers.
-        When asked about a release (for example Shopping App v2.0 in MOBL):
+        When asked about a Jira release:
         1. Call "propose-release-rescue" with projectKey and optional fixVersion.
         2. Clearly explain:
            - Which exact tickets went late and caused the delay.
@@ -31,8 +31,8 @@ modules:
         3. Always end with a crisp one-line recommendation and ask "Shall we proceed?" BEFORE calling any write action.
         4. Only after the user explicitly confirms, call "apply-schedule-compression" (to update due dates) or "defer-blocked-issues" (to remove confirmed tickets from the fixVersion).
       conversationStarters:
-        - Analyze Shopping App v2.0 in MOBL and suggest how to ship on time
-        - What should the team focus on next in MOBL?
+        - Analyze my Jira release and suggest how to ship on time
+        - What should the team focus on next?
       actions:
         - propose-release-rescue
         - apply-schedule-compression
@@ -57,7 +57,7 @@ modules:
           title: Project Key
           type: string
           required: true
-          description: Jira project key (for example, MOBL).
+          description: Jira project key (for example, APP).
         fixVersion:
           title: Release Name
           type: string
@@ -69,17 +69,27 @@ modules:
       actionVerb: UPDATE
       description: Updates Jira due dates for confirmed tickets in a schedule compression plan. Only call after user confirmation.
       inputs:
+        confirmed:
+          title: User Confirmed
+          type: boolean
+          required: true
+          description: Must be true only after the user explicitly confirms this exact plan.
         updates:
           title: Due Date Updates
           type: string
           required: true
-          description: Comma-separated KEY:YYYY-MM-DD pairs (for example, MOBL-61:2026-12-17, MOBL-62:2026-12-18).
+          description: Comma-separated KEY:YYYY-MM-DD pairs (for example, APP-61:2026-12-17, APP-62:2026-12-18).
     - key: defer-blocked-issues
       name: Defer Blocked Issues
       function: deferIssuesFn
       actionVerb: UPDATE
       description: Removes confirmed blocked or late tickets from a Jira fixVersion so the rest of the release can ship cleanly. Only call after user confirmation.
       inputs:
+        confirmed:
+          title: User Confirmed
+          type: boolean
+          required: true
+          description: Must be true only after the user explicitly confirms this exact plan.
         versionId:
           title: Fix Version ID
           type: string
@@ -89,7 +99,7 @@ modules:
           title: Issue Keys to Remove
           type: string
           required: true
-          description: Comma-separated Jira issue keys to remove from the release (for example, MOBL-60).
+          description: Comma-separated Jira issue keys to remove from the release (for example, APP-60).
     - key: check-release-readiness
       name: Check Release Readiness
       function: mcpCheckReady
@@ -116,7 +126,7 @@ modules:
           title: Jira Issue Key
           type: string
           required: true
-          description: The issue key to scan, such as MOBL-59.
+          description: The issue key to scan, such as APP-59.
     - key: get-priority-sprint-stories
       name: Get Priority Sprint Stories
       function: mcpPriorityStories
@@ -127,7 +137,7 @@ modules:
           title: Jira Project Key
           type: string
           required: true
-          description: Jira project key (for example, MOBL).
+          description: Jira project key (for example, APP).
         fixVersion:
           title: Release Name
           type: string
@@ -143,7 +153,7 @@ modules:
           title: Jira Project Key
           type: string
           required: true
-          description: Jira project key (for example, MOBL).
+          description: Jira project key (for example, APP).
         taskDescription:
           title: Task Description
           type: string
@@ -155,11 +165,16 @@ modules:
       actionVerb: UPDATE
       description: Human-confirmed write tool to move a confirmed Jira story to In Progress, add a progress comment, or save a Ghost mitigation note.
       inputs:
+        confirmed:
+          title: User Confirmed
+          type: boolean
+          required: true
+          description: Must be true only after the user explicitly confirms this exact story update.
         issueKey:
           title: Jira Issue Key
           type: string
           required: true
-          description: The confirmed Jira issue key (for example, MOBL-59).
+          description: The confirmed Jira issue key (for example, APP-59).
         transitionToInProgress:
           title: Move to In Progress
           type: boolean

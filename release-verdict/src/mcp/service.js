@@ -210,60 +210,70 @@ export async function matchActiveStory({ projectKey, taskDescription = '', siteU
  * and/or saves a Ghost mitigation note directly from the IDE.
  */
 export async function startOrUpdateStory({
+  confirmed,
   issueKey,
   transitionToInProgress = false,
   comment = '',
   mitigationNote = '',
-}) {
+} = {}) {
+  if (confirmed !== true) throw new Error('Confirm this exact Jira change before proceeding.');
   const key = typeof issueKey === 'string' ? issueKey.trim().toUpperCase() : '';
   if (!isIssueKey(key)) throw new Error('Provide a valid Jira issue key.');
 
-  const actionsTaken = [];
+  const shouldTransition = transitionToInProgress === true;
+  const trimmedComment = typeof comment === 'string' ? comment.trim() : '';
+  const trimmedMitigation = typeof mitigationNote === 'string' ? mitigationNote.trim() : '';
+  if (!shouldTransition && !trimmedComment && !trimmedMitigation) {
+    throw new Error('Choose a status change, comment, or mitigation note.');
+  }
 
-  if (transitionToInProgress) {
-    const transRes = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/transitions`, {
-      headers: { Accept: 'application/json' },
-    });
-    if (transRes.ok) {
+  const actionsTaken = [];
+  try {
+    if (shouldTransition) {
+      const transRes = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/transitions`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!transRes.ok) throw new Error(`Could not read available Jira transitions (HTTP ${transRes.status}).`);
       const transData = await transRes.json();
       const target = (transData.transitions || []).find((t) =>
-        /in progress|start|doing/i.test(t.name || '') || t.to?.statusCategory?.key === 'indeterminate');
-      if (target?.id) {
-        const postRes = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/transitions`, {
-          method: 'POST',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ transition: { id: target.id } }),
-        });
-        if (postRes.ok) actionsTaken.push(`Transitioned ${key} to ${target.name}`);
-      }
+        /^in progress$/i.test(t.to?.name || '') || /^(in progress|start progress|doing)$/i.test(t.name || ''));
+      if (!target?.id) throw new Error(`No In Progress transition is available for ${key}.`);
+
+      const postRes = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/transitions`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transition: { id: target.id } }),
+      });
+      if (!postRes.ok) throw new Error(`Could not move ${key} to In Progress (HTTP ${postRes.status}).`);
+      actionsTaken.push(`Transitioned ${key} to ${target.to?.name || target.name}`);
     }
+
+    if (trimmedComment) {
+      const commentRes = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/comment`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          body: {
+            type: 'doc',
+            version: 1,
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: trimmedComment.slice(0, 1500) }] }],
+          },
+        }),
+      });
+      if (!commentRes.ok) throw new Error(`Could not add a comment to ${key} (HTTP ${commentRes.status}).`);
+      actionsTaken.push(`Added comment to ${key}`);
+    }
+
+    if (trimmedMitigation) {
+      await saveMitigation(key, { acknowledged: true, ignored: false, note: trimmedMitigation });
+      actionsTaken.push(`Saved Ghost mitigation note on ${key}`);
+    }
+  } catch (error) {
+    const failure = new Error(error?.message || 'Could not update Jira story.', { cause: error });
+    // Jira writes are not transactional. Tell clients exactly what already happened before they retry.
+    failure.actionsTaken = actionsTaken;
+    throw failure;
   }
 
-  const trimmedComment = String(comment || '').trim();
-  if (trimmedComment) {
-    const commentRes = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/comment`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        body: {
-          type: 'doc',
-          version: 1,
-          content: [{ type: 'paragraph', content: [{ type: 'text', text: trimmedComment.slice(0, 1500) }] }],
-        },
-      }),
-    });
-    if (commentRes.ok) actionsTaken.push(`Added comment to ${key}`);
-  }
-
-  const trimmedMitigation = String(mitigationNote || '').trim();
-  if (trimmedMitigation) {
-    await saveMitigation(key, { acknowledged: true, ignored: false, note: trimmedMitigation });
-    actionsTaken.push(`Saved Ghost mitigation note on ${key}`);
-  }
-
-  return {
-    contract: 'StoryUpdate/v1',
-    issueKey: key,
-    actionsTaken,
-  };
+  return { contract: 'StoryUpdate/v1', issueKey: key, actionsTaken };
 }

@@ -1,5 +1,7 @@
 # Release Verdict — Feature Review Notes
 
+> **Historical review notes — not current behavior.** Several proposals below were later implemented or superseded, including the one in-ticket Past Risk Check, advisor/MCP write tools, and compressed-window Courtroom handling. Use `REQUIREMENTS.md` Section 5 and the code for current behavior.
+
 > **Scope:** Reviewing **Use Case #1 — Butterfly Effect (Blast Radius)** before moving to the next use case.
 
 ---

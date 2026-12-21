@@ -17,7 +17,7 @@ export async function proposeReleaseRescueAction(payload = {}) {
   const projectKey = String(input.projectKey || '').trim().toUpperCase();
   const fixVersion = String(input.fixVersion || '').trim();
   if (!isProjectKey(projectKey)) {
-    return { error: 'Provide a valid Jira project key (for example, MOBL).' };
+    return { error: 'Provide a valid Jira project key (for example, APP).' };
   }
 
   try {
@@ -60,6 +60,7 @@ export async function proposeReleaseRescueAction(payload = {}) {
  */
 export async function applyScheduleCompressionAction(payload = {}) {
   const input = payload?.payload || payload || {};
+  if (input.confirmed !== true) return { error: 'Confirm this exact Jira change before proceeding.' };
   const rawUpdates = String(input.updates || '').trim();
   // Accepts either JSON array or comma-separated "KEY:YYYY-MM-DD" pairs.
   let updates = [];
@@ -93,6 +94,7 @@ export async function applyScheduleCompressionAction(payload = {}) {
  */
 export async function deferBlockedIssuesAction(payload = {}) {
   const input = payload?.payload || payload || {};
+  if (input.confirmed !== true) return { error: 'Confirm this exact Jira change before proceeding.' };
   const versionId = String(input.versionId || '').trim();
   const keysRaw = input.issueKeys || '';
   const issueKeys = Array.isArray(keysRaw)

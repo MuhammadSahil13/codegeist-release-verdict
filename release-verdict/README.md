@@ -1,6 +1,6 @@
 # Release Verdict integrated app
 
-This is the integrated Forge app submitted to Codegeist. Its Jira project page combines a live release feed, Butterfly Effect dependency analysis, Ghost historical risk, Courtroom verdict capture, and judge tools. Ghost also remains available in a Jira issue panel.
+This is the integrated Forge app built for Codegeist. Its Jira project page combines a live release feed, Butterfly Effect dependency analysis, Ghost historical risk, Courtroom verdict capture, and judge tools. On a ticket, it shows one in-ticket Past Risk Check result.
 
 Historical matches are evidence to review, not proof that the current work is affected.
 
@@ -51,24 +51,16 @@ the keyboard-friendly list link back to Jira.
   and MCP tools. The judge seeder is explicit and writes only marked sample
   data; it reuses marked records when run again.
 
-The MCP actions `check_release_readiness` and `get_historical_risks` are
-read-only. Third-party MCP access is disabled by default; enable tools per
+The app configures four read-only MCP tools and one human-confirmed Jira
+write tool. Third-party MCP access is disabled by default; enable tools per
 installation in Atlassian Administration. Release history scans all selected
 issues in bounded batches, show progress, and cache per-issue results for the
 current selection. The app does not ingest test/QA outcomes.
 
 Judges should install this integrated app only. The standalone Ghost app under
-`apps/ghost-of-projects-past/` is optional and creates a second issue panel if
-installed alongside this app; both panels use the shared Ghost matcher and
-Jira/Confluence evidence contract.
-
-If both Ghost apps are installed, Jira shows two panels per ticket. They do not
-disagree: matching, scoring, evidence, the match count, banner, snippets and the
-"Mitigation check" controls all come from `packages/ghost-core/` (including its
-shared `labels.mjs`), and both save to the same Jira issue property. The only
-difference is that this app adds Teamwork Graph related-work lines under a
-match; those never change the count or the evidence set. Install only this app
-to get exactly one Ghost panel per ticket.
+`apps/ghost-of-projects-past/` is optional for development. If both apps are
+installed, Jira can show two in-ticket results; install only this integrated
+app for exactly one Past Risk Check result per ticket.
 
 Evidence status is one shared state (`evidenceStatus()` in
 `src/dashboard/history.mjs`) read by Home, Blast, Ghost and Courtroom. The
@@ -87,8 +79,7 @@ contributors, and Butterfly owners with team relationships. The app requires
 `read:graph:issue:jira`, `read:graph:page:confluence`,
 `read:graph:user:atlassian`, and `read:graph:team:atlassian`. Partial or empty
 Graph lookups are called out in the UI; Jira/Confluence REST evidence remains
-available. Live KAN verification showed KAN-4 related work KAN-8 and KAN-11
-and a Confluence contributor.
+available.
 
 Run `npm ci --legacy-peer-deps`, `npm run lint` and `npm test` from this app
 directory. The tests cover T1–T7 from the PRD against fixtures, plus Jira

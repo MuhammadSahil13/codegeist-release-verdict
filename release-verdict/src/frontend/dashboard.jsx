@@ -212,7 +212,7 @@ function formatRefreshTime(value) {
 function historicalStatus(contract, loading, evidence) {
   if (evidence?.state === 'scanning' && evidence.progressLabel) return evidence.progressLabel;
   if (loading) return 'Scanning release history...';
-  if (!contract || contract.status === 'unavailable') return 'HistoricalRisk unavailable';
+  if (!contract || contract.status === 'unavailable') return 'Past-risk check unavailable';
   if (contract.status === 'empty') return 'No release issues to scan';
   const highest = contract.highestRisk;
   if (!highest) return contract.status === 'partial'
@@ -261,7 +261,7 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
         [issueKey]: acknowledged ? 'ADDRESSED' : ignored ? 'IGNORED' : '',
       }));
     } catch (err) {
-      setMitigationError(err?.message || `Could not update ${issueKey}.`);
+      setMitigationError(`Could not update ${issueKey}. Try again.`);
     } finally {
       setSavingKey('');
     }
@@ -270,7 +270,7 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
   if (loading) return <EvidenceNotice evidence={evidence} />;
 
   if (!contract || contract.status === 'unavailable') {
-    const message = contract?.errors?.[0]?.message || 'Past Risk Check is not ready.';
+    const message = 'No result yet. Try again. If it keeps failing, ask your Jira admin to check your access.';
     return (
       <Stack space="space.100">
         <SectionMessage appearance="information" title="Past Risk Check is unavailable">
@@ -422,7 +422,7 @@ function CourtroomPanel({
         setSpaceKey((current) => current || defaultSpaceKey(availableSpaces));
       }
     }).catch((loadError) => {
-      if (active) setError(loadError?.message || 'Could not load Courtroom data.');
+      if (active) setError('Could not load Courtroom data. Try again.');
     }).finally(() => {
       if (active) setLoading(false);
     });
@@ -470,7 +470,7 @@ function CourtroomPanel({
       if (result?.error) throw new Error(result.error);
       setSavedPage(result);
     } catch (saveError) {
-      setError(saveError?.message || 'Could not save the Confluence verdict.');
+      setError('Could not save the Confluence verdict. Try again.');
     } finally {
       setSaving(false);
     }
@@ -490,7 +490,7 @@ function CourtroomPanel({
       setActionNotice(`Removed ${res.updated.join(', ')} from this release. Refreshing live data...`);
       if (onRefresh) onRefresh();
     } catch (err) {
-      setError(err?.message || 'Could not defer blocked tickets.');
+      setError('Could not remove those tickets from the release. Try again.');
     } finally {
       setActionBusy(false);
     }
@@ -509,7 +509,7 @@ function CourtroomPanel({
       setActionNotice(`Updated due dates for ${res.updated.map((u) => `${u.key} (${u.dueDate})`).join(', ')}. Refreshing...`);
       if (onRefresh) onRefresh();
     } catch (err) {
-      setError(err?.message || 'Could not apply schedule compression.');
+      setError('Could not update the due dates. Try again.');
     } finally {
       setActionBusy(false);
     }
@@ -716,7 +716,7 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
       setSpaces(result);
       setSpaceKey(defaultSpaceKey(result));
     }).catch((error) => {
-      if (active) setSeedError(error?.message || 'Could not load Confluence spaces.');
+      if (active) setSeedError('Could not load Confluence spaces. Try again.');
     }).finally(() => {
       if (active) setLoadingSpaces(false);
     });
@@ -733,7 +733,7 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
       setSeedResult(result);
       if (onSeeded) onSeeded(result);
     } catch (error) {
-      setSeedError(error?.message || 'Could not seed the Shopping App scenario.');
+      setSeedError('Could not seed the Shopping App scenario. Try again.');
     } finally {
       setSeeding(false);
     }
@@ -870,7 +870,7 @@ function Dashboard() {
         fixVersion: currentGraph.fixVersion || '',
       }).catch((requestError) => ({
         status: 'unavailable',
-        message: requestError?.message || 'Confluence verdict lookup failed.',
+        message: 'Could not check for a saved Confluence verdict.',
         title: '',
         url: '',
         lastModified: null,
@@ -889,7 +889,7 @@ function Dashboard() {
           const failure = response?.errors?.find((item) => item.issueKey === issueKey);
           return {
             error: failure?.message || response?.errors?.[0]?.message
-              || 'HistoricalRisk provider returned no scan result.',
+              || 'The past-risk check returned no result.',
           };
         },
         onProgress: (records) => {
@@ -911,7 +911,7 @@ function Dashboard() {
       setVerdictLoading(false);
     } catch (requestError) {
       if (requestId === requestSequence.current) {
-        setError(requestError?.message || 'Could not load live Jira release data.');
+        setError('Could not load live Jira release data. Try again.');
         setLoading(false);
         setHistoryLoading(false);
         setVerdictLoading(false);
@@ -935,7 +935,7 @@ function Dashboard() {
       .catch((contextError) => {
         if (active) {
           setLoading(false);
-          setError(contextError?.message || 'Could not read the Jira project context.');
+          setError('Could not read the Jira project context. Try again.');
         }
       });
     return () => {

@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { analyzeMatch, extractKeywords } from '@codegeist/ghost-core/analysis';
-import {
-  analyzeMatch as standaloneAnalyzeMatch,
-  extractKeywords as standaloneExtractKeywords,
-} from '../../apps/ghost-of-projects-past/src/ghost/analysis.mjs';
+// Resolve the standalone re-export through this app's installed shared package.
+const standaloneSource = readFileSync(
+  new URL('../../apps/ghost-of-projects-past/src/ghost/analysis.mjs', import.meta.url), 'utf8',
+);
+const standaloneUrl = 'data:text/javascript;base64,' + Buffer.from(standaloneSource.replace(
+  "'@codegeist/ghost-core/analysis'", JSON.stringify(import.meta.resolve('@codegeist/ghost-core/analysis')),
+)).toString('base64');
+const { analyzeMatch: standaloneAnalyzeMatch, extractKeywords: standaloneExtractKeywords } =
+  await import(standaloneUrl);
 
 test('integrated and standalone Ghost export the exact shared matcher contract', () => {
   assert.equal(standaloneAnalyzeMatch, analyzeMatch);

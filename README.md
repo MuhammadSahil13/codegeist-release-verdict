@@ -1,6 +1,6 @@
 # Release Verdict
 
-Release Verdict is the integrated Forge app submitted to Codegeist 2026. Its Jira project page brings live dependency impact, Ghost historical risk, a Confluence-backed release decision, and judge tools into one home. The Ghost issue panel remains available on Jira tickets.
+Release Verdict is the integrated Forge app built for Codegeist 2026. Its Jira project page brings live dependency impact, Ghost historical risk, a Confluence-backed release decision, and judge tools into one home. On a Jira ticket, the integrated app shows one in-ticket Past Risk Check result.
 
 ## Repository layout
 
@@ -9,7 +9,7 @@ Release Verdict is the integrated Forge app submitted to Codegeist 2026. Its Jir
 - [`packages/contracts/`](packages/contracts/) contains shared TypeScript declarations for HistoricalRisk, Blast Radius, and Courtroom verdict payloads.
 - [`packages/ghost-core/`](packages/ghost-core/) is the shared Ghost matching and scan contract used by the integrated and standalone Ghost apps.
 
-Judges should install the integrated `release-verdict/` app only. The standalone Ghost app is optional for development; installing it alongside the integrated app intentionally adds a second issue panel, but both panels use the same Jira/Confluence matcher and evidence contract.
+Judges should install the integrated `release-verdict/` app only. The standalone Ghost app is optional for development; installing it alongside the integrated app adds a second in-ticket result, so do not install both for the one-result ticket experience.
 
 ## What the integrated app does
 
@@ -19,15 +19,15 @@ Judges should install the integrated `release-verdict/` app only. The standalone
 - Can seed a marked Shopping App v2.0 scenario of Jira issues, dependencies, and Confluence pages. It reuses existing records carrying its scenario markers.
 - Configures four read-only Rovo MCP tools (release readiness, past risks, sprint ranking, and story matching) and one Jira write tool (start or update a story).
 
-Teamwork Graph enrichment is implemented with current-user authorization and granular read scopes. It adds related Jira work items, linked Confluence pages/contributors, and affected teams where available; empty or failed lookups remain visibly partial while Jira/Confluence REST findings are retained. A live KAN check for KAN-4 returned related work items KAN-8 and KAN-11 and a Confluence page contributor. Release history scans all selected issues in bounded batches, shows progress, and caches per-issue results for the current selection; partial warnings appear only for failed scans or evidence sources. Jira has no app-supplied test or QA result data; the seeder creates sample records only when explicitly activated.
+Teamwork Graph enrichment is implemented with current-user authorization and granular read scopes. It adds related Jira work items, linked Confluence pages/contributors, and affected teams where available; empty or failed lookups remain visibly partial while Jira/Confluence REST findings are retained. Release history scans all selected issues in bounded batches, shows progress, and caches per-issue results for the current selection; partial warnings appear only for failed scans or evidence sources. Jira has no app-supplied test or QA result data; the seeder creates sample records only when explicitly activated.
 
 ## Judge demo
 
-1. Install the integrated `release-verdict/` development app in Jira and Confluence.
+1. Install the integrated `release-verdict/` app in Jira and Confluence using the supplied installation link.
 2. Open a Jira project and select the **Release Verdict** page.
 3. Use the release selector or choose **All project issues**. The home feed and module cards are calculated from the live data available to the viewer.
 4. Open **Blast** to inspect dependencies and simulate a slip; simulations do not edit Jira.
-5. Open **Ghost** to review Jira and Confluence findings on the selected release issues. Historical matches are evidence to review, not proof that the current work is affected. Open Ghost directly on a ticket to scan that ticket.
+5. Open **Ghost** to review Jira and Confluence findings on the selected release issues. Historical matches are evidence to review, not proof that the current work is affected. Open a ticket to see its in-ticket Past Risk Check.
 6. Open **Court** to choose a decision and save the evidence and rationale to a Confluence space.
 7. Open **Tools** to seed Shopping App v2.0 on a test project. The tool reuses marked issues/pages on repeat runs; it does not overwrite existing user content.
 8. External MCP access is disabled by default. A site or org administrator must enable it per installation in Atlassian Administration. Use the read-only readiness check first; do not enable or run Jira write tools without approval.
