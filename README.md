@@ -2,7 +2,7 @@
 
 **Release Verdict helps software teams decide whether to ship by putting Jira blockers, past incidents, and the evidence behind the call in one place.**
 
-[Watch the demo GIF](https://github.com/MuhammadSahil13/codegeist-release-verdict/blob/main/docs/demo/release-verdict-demo.gif) · [Try it in Jira](#quick-start) · [See how it works](#under-the-hood)
+[Watch the demo GIF](https://github.com/MuhammadSahil13/codegeist-release-verdict/blob/main/docs/demo/release-verdict-demo.gif) · [Install for judges](#install-for-judges) · [See how it works](#under-the-hood)
 
 In the **Shopping App v2.0** demo, the team is about to ship one-click payment. The Payment API is overdue, and a previous incident shows how retries can charge a customer twice. Would you ship? Release Verdict brings those clues together and recommends **Wait**, so the team knows what to check before releasing.
 
@@ -14,10 +14,21 @@ In the **Shopping App v2.0** demo, the team is about to ship one-click payment. 
 - **Catch a familiar risk before it repeats.** Ghost links to similar issues and incident pages so you can review what went wrong last time.
 - **Make a decision the team can revisit.** Courtroom brings together the case for shipping or waiting. Keep the decision in Confluence, or ask the optional Rovo Agent to explain the evidence.
 
+## Install for judges
+
+**You need:** An Atlassian Cloud test site with Jira and Confluence, and a site admin to install the app. Rovo is optional; it is required only for the Rovo Chat Agent.
+
+1. Open [Install Release Verdict (production)](https://developer.atlassian.com/console/install/06d41cdf-56c9-4fc0-9f1a-700257d37e61?signature=AYABeDFnxuaiPCy9rlCefupJO5sAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB337cKxFRax3w2GJflUU3IwAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDE1QzpZzlu%2BZiawB7wIBEIA7RdzUyP5APddVj7tOv72VwWyB7c12diJPPQ6X8AuL6S7qZBeN3wR1AME40SmyD0eVbm%2FlDkDyGk3SalkAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHVNWBuT7EU2eSCKvT6OVPrAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMOCwMSHsHaBs%2BNFhxAgEQgDuk7I88jrIvCFdGSSzyE6KtEPskQ89G04BFmLqMAMwNi5CD2CnkfDTTp5KO8JqfqYVwkD053CzjHn6JkgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAVggQ%2BA9EvU6OO6MdH3sZ8QAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAw9Gb91Ma7j7eirM%2BwCARCAOwj0DN2LYmtbLjBBJuF%2F0hEOUlcmPtDQXcKu8a148TEXtZren%2F2WzKA6GtI%2FWw7YoqvCLhfrVGoNBP3lAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFeLEuMLNLEGcO908lvSyJn%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKV1oeHmXybRRfZllNm04icrWtyBIRb5BVkqJgLUYkigaCm25S2%2FOnCAs6vPR7%2B7FoTZodMtIOWpMAfNCsyJLQA4gk%3D&product=jira&product=confluence). No repository clone or Forge CLI is required.
+2. Sign in as a site admin, select your test site, and follow the prompts to review permissions and install Release Verdict for **Jira and Confluence**.
+3. Open a Jira project on that site and select **Release Verdict** in the project navigation (check the overflow menu if needed). Don't select **Release Verdict Dev** if both appear.
+4. Use an existing release or, in a test project and space, follow the sample-data steps in the [judge walkthrough](#judge-walkthrough). Select **Shopping App v2.0** to follow the demo. The in-app Advisor works without Rovo.
+
+If your site isn't offered in the installer, check that you're signed into the right Atlassian account and that the site has both Jira and Confluence. See [Atlassian's Forge installation and sharing guide](https://developer.atlassian.com/platform/forge/distribute-your-apps/#start-sharing-your-app).
+
 ## Quick start
 
 1. On a test site with the integrated app installed, open your Jira project and choose **Release Verdict**.
-2. Select **Shopping App v2.0** if it exists, or choose an existing release. If the app isn't installed, see [development setup](#setup-and-local-checks).
+2. Select **Shopping App v2.0** if it exists, or choose an existing release. If the app isn't installed, see [judge installation](#install-for-judges) or [development setup](#setup-and-local-checks).
 3. Open **Blast** to follow the overdue blocker, then **Advisor** for the recommendation and supporting evidence.
 
 ## Judge walkthrough
