@@ -6,10 +6,13 @@ import {
   releaseFeedState,
 } from '../src/dashboard/presentation.mjs';
 
-test('dashboard defaults to all project issues and preserves a valid explicit selection', () => {
+test('dashboard opens the active demo release only when available, and preserves explicit selections', () => {
   const versions = [{ id: '42', name: 'Shopping App v2.0' }];
 
-  assert.equal(dashboardVersionSelection(versions, undefined), '');
+  assert.equal(dashboardVersionSelection(versions, undefined), '42');
+  assert.equal(dashboardVersionSelection([{ ...versions[0], released: true }]), '');
+  assert.equal(dashboardVersionSelection([{ ...versions[0], archived: true }]), '');
+  assert.equal(dashboardVersionSelection([{ id: '9', name: 'Actual project release' }]), '');
   assert.equal(dashboardVersionSelection(versions, ''), '');
   assert.equal(dashboardVersionSelection(versions, '42'), '42');
   assert.equal(dashboardVersionSelection(versions, 'missing'), '');

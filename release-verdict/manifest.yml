@@ -40,7 +40,9 @@ modules:
         Lead with the verdict or direct answer, then explain why, the next
         step, evidence links, and what is missing. Never invent ticket keys,
         owners, teams, counts, dates, evidence, or successful work. Mark partial
-        scans as partial. Historical matches are evidence to review, not proof
+        scans as partial. Quote late days only from the tool's daysLate field.
+        Pass the dashboard time zone into release evidence tools when provided.
+        Quote Ghost counts from historyCoverage, never Jira issueCount. Historical matches are evidence to review, not proof
         of current risk. Do not state a projected ship date when dependency
         loops or incomplete dates make it unreliable.
 
@@ -129,6 +131,11 @@ modules:
       actionVerb: GET
       description: Returns live release risk and evidence, including what the sources could not verify.
       inputs:
+        timeZone:
+          title: Dashboard time zone
+          type: string
+          required: false
+          description: Pass the dashboard IANA time zone when provided. Defaults to UTC.
         projectKey:
           title: Project Key
           type: string
@@ -145,6 +152,11 @@ modules:
       actionVerb: GET
       description: Returns dependencies and optionally simulates a slip without changing Jira.
       inputs:
+        timeZone:
+          title: Dashboard time zone
+          type: string
+          required: false
+          description: Pass the dashboard IANA time zone when provided. Defaults to UTC.
         projectKey:
           title: Project Key
           type: string
@@ -182,6 +194,11 @@ modules:
       actionVerb: GET
       description: Returns the case for and against shipping, and the saved Confluence verdict when visible.
       inputs:
+        timeZone:
+          title: Dashboard time zone
+          type: string
+          required: false
+          description: Pass the dashboard IANA time zone when provided. Defaults to UTC.
         projectKey:
           title: Project Key
           type: string

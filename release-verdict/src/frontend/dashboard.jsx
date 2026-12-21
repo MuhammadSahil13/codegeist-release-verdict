@@ -36,6 +36,8 @@ import {
   blastCountLabels,
   blastStoryRisk,
   dashboardVersionSelection,
+  verdictDecisionLabel,
+  verifiedVerdictState,
   defaultSpaceKey,
   ghostStoryRisk,
   releaseFeedState,
@@ -138,19 +140,19 @@ const moduleCards = [
   {
     id: 'butterfly',
     title: 'Blast Radius',
-    name: 'Delay Impact',
+    name: 'Butterfly Effect',
     glyph: 'project',
   },
   {
     id: 'ghost',
     title: 'Past Risk Check',
-    name: 'Prior Incidents',
+    name: 'Ghost of Projects Past',
     glyph: 'warning',
   },
   {
     id: 'courtroom',
     title: 'Ticket Courtroom',
-    name: 'Ship or Delay',
+    name: "Ship / Don't Ship",
     glyph: 'release',
   },
   {
@@ -392,7 +394,7 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
                     <Text>Contact to ask: {finding.contactName}{finding.contactRole ? ` (${finding.contactRole})` : ''}</Text>
                   ) : null}
                   {finding.teamworkGraph?.contributors?.length ? (
-                    <Text>Contact / Contributors: {finding.teamworkGraph.contributors.join(', ')}</Text>
+                    <Text>Teamwork Graph contributors: {finding.teamworkGraph.contributors.join(', ')}</Text>
                   ) : null}
                 </Stack>
               ))}
@@ -426,6 +428,7 @@ function CourtroomPanel({
   siteUrl,
   evidence,
   onRefresh,
+  onVerdictSaved,
 }) {
   const [spaces, setSpaces] = useState([]);
   const [spaceKey, setSpaceKey] = useState('');
@@ -510,6 +513,8 @@ function CourtroomPanel({
       const result = await invoke('updateCourtroomVerdict', { confirmed: true, preview });
       if (result?.error) throw new Error(result.error);
       setSavedPage(result);
+      const verified = verifiedVerdictState(result);
+      if (verified) onVerdictSaved(verified);
     } catch (error) {
       setError(error.message || 'Could not verify the verdict update.');
     } finally { setSaving(false); }
@@ -533,8 +538,10 @@ function CourtroomPanel({
       });
       if (result?.error) throw new Error(result.error);
       setSavedPage(result);
+      const verified = verifiedVerdictState(result);
+      if (verified) onVerdictSaved(verified);
     } catch (saveError) {
-      setError('Could not save the Confluence verdict. Try again.');
+      setError('The verdict was not verified. Check the target Confluence space for an existing page before retrying, and make sure you can create pages there.');
     } finally {
       setSaving(false);
     }
@@ -669,11 +676,11 @@ function CourtroomPanel({
           {/* 2. Why This Release Is At Risk */}
           <Box xcss={panelStyle}>
             <Stack space="space.100">
-              <Heading size="small">Evidence for shipping</Heading>
+              <Heading size="small">Ship: evidence in favor</Heading>
               {snapshot.cases.shipCase.length
                 ? snapshot.cases.shipCase.map((item, index) => <Text key={`ship-${index}`}>{item}</Text>)
                 : <Text>No positive release evidence is available yet.</Text>}
-              <Heading size="small">Reasons to wait</Heading>
+              <Heading size="small">Don't Ship: blocking evidence</Heading>
               {dontShipCase.length
                 ? dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)
                 : <Text>No blockers were found in the evidence that was available.</Text>}
@@ -692,11 +699,11 @@ function CourtroomPanel({
                 <Select
                   inputId="courtroom-decision"
                   options={[
-                    listOption('Approve Release', 'Approve Release'),
-                    listOption('Delay Release', 'Delay Release'),
+                    listOption('Ship', 'Approve Release'),
+                    listOption("Don't Ship", 'Delay Release'),
                     listOption('Ship with Conditions', 'Ship with Conditions'),
                   ]}
-                  value={listOption(decision, decision)}
+                  value={listOption(verdictDecisionLabel(decision), decision)}
                   onChange={(option) => setDecision(option?.value || 'Delay Release')}
                 />
                 <Textfield
@@ -713,7 +720,7 @@ function CourtroomPanel({
                     setConfirmation({ kind: 'verdict', title: 'Review new Confluence verdict',
                       args: { projectKey, versionId, verdict: decision, targetDate, rationale, spaceKey },
                       rows: ['Page: new Release Verdict for ' + projectKey + ' / ' + (snapshot.cases.fixVersion || 'All project issues'),
-                        'Space: ' + spaceKey, 'Verdict: ' + decision, 'Rationale: ' + rationale.trim(),
+                        'Space: ' + spaceKey, 'Verdict: ' + verdictDecisionLabel(decision), 'Rationale: ' + rationale.trim(),
                         'Date or condition: ' + (targetDate.trim() || 'Not specified')],
                       boundary: 'Creates one new Confluence page. Existing pages and Jira work items stay unchanged.' });
                   }}
@@ -1401,6 +1408,26 @@ function Dashboard() {
 
       {!activePanel && !normalizedSearch ? (
         <Stack space="space.150">
+          {graph && releaseIssues.length ? (
+            <Box xcss={panelStyle}>
+              <Stack space="space.100">
+                <Heading size="small">Release stories</Heading>
+                <Text>{doneCount}/{releaseCount} loaded Jira issues done. Showing up to five items, blockers first.</Text>
+                <Inline space="space.150" shouldWrap>
+                  {[...releaseIssues].sort((a, b) => {
+                    const blockerKeys = blast.findings.activeBlockers.map(({ key }) => key);
+                    return Number(blockerKeys.includes(b.key)) - Number(blockerKeys.includes(a.key))
+                      || Number(a.done) - Number(b.done) || a.key.localeCompare(b.key, undefined, { numeric: true });
+                  }).slice(0, 5).map((issue) => (
+                    <Stack key={issue.key} space="space.050">
+                      <Link href={siteUrl + '/browse/' + issue.key} openNewTab>{issue.key}: {issue.summary}</Link>
+                      <Text>{issue.status}</Text>
+                    </Stack>
+                  ))}
+                </Inline>
+              </Stack>
+            </Box>
+          ) : null}
           {graph && blast ? (() => {
             const quickCases = buildCourtroomCases({
               graph,
@@ -1544,6 +1571,7 @@ function Dashboard() {
               verdict={verdict}
               siteUrl={siteUrl}
               onRefresh={refresh}
+              onVerdictSaved={setVerdict}
             />
           ) : null}
           {activePanel === 'advisor' ? (

@@ -1,10 +1,30 @@
 import { countLabel } from '../text.mjs';
 
 export function dashboardVersionSelection(versions, requestedVersionId) {
+  // Prefer the judge scenario only when the project actually has that active Jira version.
+  // An explicit All selection is distinct from opening the app for the first time.
+  if (requestedVersionId == null) {
+    return versions.find(({ name, released, archived }) =>
+      !released && !archived && name.trim().toLowerCase() === 'shopping app v2.0')?.id || '';
+  }
   if (!requestedVersionId) return '';
   return versions.some((version) => version.id === requestedVersionId)
     ? requestedVersionId
     : '';
+}
+
+export function verdictDecisionLabel(value) {
+  return { 'Approve Release': 'Ship', 'Delay Release': "Don't Ship" }[value] || value;
+}
+
+export function verifiedVerdictState(result) {
+  if (!result?.verified || !result.pageUrl) return null;
+  return { status: 'saved', title: result.title, url: result.pageUrl, lastModified: result.lastModified || null };
+}
+
+export function projectedShipDate(graph, blast) {
+  return graph?.partial || graph?.limited || blast?.cycles?.length || blast?.uncertainReleaseDate
+    ? null : blast?.findings?.impliedReleaseDate || null;
 }
 
 export function releaseFeedState({

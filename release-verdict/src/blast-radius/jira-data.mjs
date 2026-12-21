@@ -39,7 +39,7 @@ export async function readVersions(request, projectKey) {
     startAt += values.length;
     if (page.isLast || !values.length || (Number.isFinite(page.total) && startAt >= page.total)) break;
   }
-  return versions.map(({ id, name, released, releaseDate }) => ({ id, name, released, releaseDate: releaseDate ?? null }));
+  return versions.map(({ id, name, released, archived, releaseDate }) => ({ id, name, released, ...(archived ? { archived: true } : {}), releaseDate: releaseDate ?? null }));
 }
 
 export function defaultVersion(versions) {

@@ -41,7 +41,9 @@ async function lookupIssueAssignees(keys) {
 }
 
 function findingOrder(left, right) {
-  return right.score - left.score
+  const severityRank = { HIGH: 3, MEDIUM: 2, LOW: 1 };
+  return (severityRank[right.severity] || 0) - (severityRank[left.severity] || 0)
+    || right.score - left.score
     || left.source.localeCompare(right.source)
     || String(left.id).localeCompare(String(right.id));
 }
@@ -79,7 +81,8 @@ async function computeTicketBlastImpact(issueKey, projectKey, siteUrl) {
 }
 
 export async function scanGhostHistory(issueKey, siteUrl, options = {}) {
-  const data = await scanSharedGhostHistory(issueKey, siteUrl, { ...options, api, route });
+  // Shared Ghost excludes the ticket and its own fix versions, without depending on dashboard selection.
+  const data = await scanSharedGhostHistory(issueKey, siteUrl, { issueData: options.issueData, api, route });
   const jiraFindings = data.findings.filter((finding) => finding.source === 'JIRA');
   const confluenceFindings = data.findings.filter((finding) => finding.source === 'CONFLUENCE');
   const [graph, blastImpact] = await Promise.all([
@@ -88,7 +91,7 @@ export async function scanGhostHistory(issueKey, siteUrl, options = {}) {
       confluenceFindings,
       cloudId: options.cloudId || '',
       siteUrl,
-      excludedIssueKeys: options.excludedIssueKeys,
+      excludedIssueKeys: data.issue?.key ? [data.issue.key] : [],
       currentIssueKey: issueKey,
       lookupAssignees: lookupIssueAssignees,
     }, enrichGhostFindings),

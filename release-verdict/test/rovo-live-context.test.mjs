@@ -35,7 +35,10 @@ test('Rovo risk summary preserves retrieved Jira issues on missing or timed-out 
   const fixture = [
     'const loadBlastRadius = async ({dashboard, includeTeamworkGraph}) => { if (!dashboard || includeTeamworkGraph) throw new Error("wrong budget"); return {budgetLimited:true, nodes:[{key:"PLAT-1", inRelease:true}]}; };',
     'const computeBlastRadius = () => ({cycles:[], findings:{activeBlockers:[{key:"PLAT-1"}],blockedItems:[], bufferedItems:[]}});',
-    'const prioritizeHistoricalIssueKeys = keys => keys, historicalRiskBatchSize = 3;',
+    'const prioritizeHistoricalIssueKeys = keys => keys;',
+    'const historyCoverage = (scan, count) => ({scannedCount:scan.scannedCount, requestedCount:count, complete:false});',
+    'const scanAgentHistory = (keys, scan) => scan(keys);',
+    'const projectedShipDate = () => null;',
     'const collectReleaseHistoricalRisk = async () => { throw new Error("history unavailable"); };',
     'const getSavedReleaseVerdict = async () => { throw new Error("verdict unavailable"); };',
     'const historicalFindingsForCourtroom = history => history;',
@@ -48,7 +51,8 @@ test('Rovo risk summary preserves retrieved Jira issues on missing or timed-out 
   assert.equal(result.recommendedVerdict, 'Need more evidence');
   assert.equal(result.blockers[0].key, 'PLAT-1');
   assert.deepEqual(result.savedVerdict, {status:'unavailable'});
-  assert.match(result.partial.join(' '), /only retrieved issues.*historical scan did not finish.*verdict could not be checked/);
+  assert.deepEqual(result.historyCoverage, {scannedCount:0, requestedCount:1, complete:false});
+  assert.match(result.partial.join(' '), /only retrieved issues.*scan did not finish.*verdict could not be checked/);
 });
 
 test('Rovo Past Risk keeps an authorized fresh issue when history is inaccessible and does not search inaccessible issues', async () => {

@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { listBlastRadiusVersions } from '../blast-radius/forge-adapter';
-import { findSpaceByKey, normalizeSpaceKey, validSpaceKey } from '../courtroom/logic.mjs';
+import { escapeXml, findSpaceByKey, normalizeSpaceKey, validSpaceKey } from '../courtroom/logic.mjs';
 
 const scenarioLabel = 'rv-shopping-v2';
 const scenarioIssues = [
@@ -26,29 +26,48 @@ const scenarioIssues = [
   { index: '20', summary: 'Operations launch checklist', description: 'Confirm monitoring, rollback ownership, and support readiness before launch.', dueOffset: 4 },
 ];
 const scenarioLinks = [['01', '02'], ['01', '03'], ['02', '04'], ['03', '04'], ['04', '05']];
+function scenarioSource(siteUrl, byIndex, index) {
+  const issueKey = byIndex.get(index)?.key;
+  const issue = scenarioIssues.find((item) => item.index === index);
+  if (!issue || !/^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(issueKey || '')) {
+    throw new Error('A source ticket is missing; the demo page was not created.');
+  }
+  return `<a href="${escapeXml(siteUrl)}/browse/${encodeURIComponent(issueKey)}">${escapeXml(issueKey)}: ${escapeXml(issue.summary)}</a>`;
+}
+
 const seededPages = [
   {
     suffix: 'march-double-charge-incident',
     title: 'March Incident: One-Click Payment Double Charge and Rollback',
-    body: (siteUrl, issueKey) => `<h1>March payment incident</h1>
+    body: (siteUrl, byIndex) => `<h1>March payment incident</h1>
       <p>A one-click payment retry without an idempotency key charged some customers twice. The team rolled back the checkout change and reconciled duplicate charges.</p>
-      <p>Related current work: <a href="${siteUrl}/browse/${issueKey}">${issueKey}: Add one-click payment</a>.</p>
+      <p>Related current work: ${scenarioSource(siteUrl, byIndex, '03')}.</p>
       <h2>Required mitigation checks</h2>
       <ul><li>Use a stable payment idempotency key.</li><li>Add a regression test that retries the same payment request and verifies a single charge.</li><li>Monitor duplicate-charge alerts and confirm rollback ownership.</li></ul>`,
   },
   {
     suffix: 'checkout-test-plan',
     title: 'Shopping App v2.0 Checkout Verification Plan',
-    body: (siteUrl, issueKey) => `<h1>Checkout verification</h1>
-      <p>Test payment retries, cart totals, order state, refunds, and one-click payment with the release feature flag.</p>
-      <p>Related issue: <a href="${siteUrl}/browse/${issueKey}">${issueKey}: Checkout payment integration test</a>.</p>`,
+    body: (siteUrl, byIndex) => `<h1>Checkout verification</h1>
+      <p>Illustrative demo plan. This page proposes checks and expected outcomes; it does not record test execution or results.</p>
+      <ol>
+        <li>In a sandbox, turn on the one-click flag. Resubmit the same payment with the same idempotency key after a simulated timeout. Expect one charge and one order. Sources: ${scenarioSource(siteUrl, byIndex, '01')}; ${scenarioSource(siteUrl, byIndex, '02')}.</li>
+        <li>Use a cart with a fractional tax or discount. Verify the total, receipt, and payment amount agree after rounding and retry. Source: ${scenarioSource(siteUrl, byIndex, '06')}.</li>
+        <li>After the retry, refund the order once. Confirm the order and payment states reconcile and a repeated refund cannot create a duplicate credit. Sources: ${scenarioSource(siteUrl, byIndex, '14')}; ${scenarioSource(siteUrl, byIndex, '18')}.</li>
+      </ol>
+      <p>Release gate: record environment, build, and actual results on ${scenarioSource(siteUrl, byIndex, '02')}. Hold one-click payment if the regression fails or evidence is missing; review the gate on ${scenarioSource(siteUrl, byIndex, '04')}.</p>`,
   },
   {
     suffix: 'launch-operations',
     title: 'Shopping App v2.0 Launch Operations Checklist',
-    body: (siteUrl, issueKey) => `<h1>Launch operations</h1>
-      <p>Confirm payment API monitoring, support runbook, rollback owner, and release decision before the Friday sale announcement.</p>
-      <p>Related issue: <a href="${siteUrl}/browse/${issueKey}">${issueKey}: Operations launch checklist</a>.</p>`,
+    body: (siteUrl, byIndex) => `<h1>Launch operations</h1>
+      <p>Illustrative demo checklist. These are launch conditions, not evidence of sign-off, monitoring, or a completed rollout.</p>
+      <ol>
+        <li>Before enabling one-click payment, confirm the payment retry regression has recorded results and the release owner records a go decision. Sources: ${scenarioSource(siteUrl, byIndex, '02')}; ${scenarioSource(siteUrl, byIndex, '04')}.</li>
+        <li>Assign an on-call owner and check visibility of retries, payment failures, and duplicate-charge alerts. Sources: ${scenarioSource(siteUrl, byIndex, '16')}; ${scenarioSource(siteUrl, byIndex, '20')}.</li>
+        <li>If a duplicate charge is reported or payment failures exceed the agreed alert threshold, pause rollout, turn off the one-click flag, and use the support runbook to triage affected orders. Record the rollback decision. Sources: ${scenarioSource(siteUrl, byIndex, '13')}; ${scenarioSource(siteUrl, byIndex, '12')}.</li>
+      </ol>
+      <p>Keep the announcement on hold until release sign-off and the operations owner both confirm readiness. Source: ${scenarioSource(siteUrl, byIndex, '05')}.</p>`,
   },
 ];
 
@@ -187,11 +206,6 @@ async function ensureScenarioPages(space, siteUrl, byIndex) {
   let created = 0;
   for (const page of seededPages) {
     if (await findSeedPage(space.id, page.title)) continue;
-    const issueKey = page.suffix === 'checkout-test-plan'
-      ? byIndex.get('02').key
-      : page.suffix === 'launch-operations'
-        ? byIndex.get('20').key
-        : byIndex.get('03').key;
     try {
       await requestConfluence(route`/wiki/api/v2/pages`, {
         method: 'POST',
@@ -199,7 +213,7 @@ async function ensureScenarioPages(space, siteUrl, byIndex) {
           spaceId: space.id,
           status: 'current',
           title: page.title,
-          body: { representation: 'storage', value: page.body(siteUrl, issueKey) },
+          body: { representation: 'storage', value: page.body(siteUrl, byIndex) },
         }),
       });
     } catch (error) {

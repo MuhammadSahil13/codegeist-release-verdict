@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Inline, Label, Link, Lozenge, SectionMessage, Stack, Text, Textfield } from '@forge/react';
+import { Button, Inline, Label, Link, Lozenge, SectionMessage, Stack, Text, TextArea } from '@forge/react';
 import { rovo } from '@forge/bridge';
 import { buildCourtroomCases, historicalFindingsForCourtroom } from '../courtroom/logic.mjs';
-import { affectedOwnerTeamLabels, assignedBlastOwners } from '../dashboard/presentation.mjs';
+import { affectedOwnerTeamLabels, assignedBlastOwners, projectedShipDate } from '../dashboard/presentation.mjs';
 import { evidenceSpaceLabel, groupConfluenceEvidence, uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
 const prompts = [
@@ -39,13 +39,14 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
     setLaunchError('');
     setOpening(true);
     try {
-      const selectedPrompt = question.trim().slice(0, 800) || prompts.find(([id]) => id === tab)[2];
+      const selectedPrompt = question.trim() || prompts.find(([id]) => id === tab)[2];
       const scope = releaseLabel && releaseLabel !== 'All project issues'
         ? 'Selected release: ' + releaseLabel + '.'
         : 'Use all project issues; do not choose a fix version.';
       await rovo.open({
         type: 'forge', agentName, agentKey,
         prompt: 'Project: ' + graph.projectKey + '. ' + scope
+          + '\nDashboard time zone: ' + Intl.DateTimeFormat().resolvedOptions().timeZone
           + '\nUser question: ' + selectedPrompt
           + '\nStart with a read-only inspection. Do not change any records from this message; present a plan first if a write is requested.',
       });
@@ -60,7 +61,8 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
   const cases = buildCourtroomCases({ graph, blast, history: historicalFindingsForCourtroom(history) });
   const blockers = blast.findings.activeBlockers;
   const matches = groupConfluenceEvidence(uniqueReleaseFindings(history?.scans)).slice(0, 6);
-  const datesUncertain = blast.cycles.length > 0 || blast.uncertainReleaseDate;
+  const datesUncertain = Boolean(graph.partial || graph.limited || blast.cycles.length || blast.uncertainReleaseDate);
+  const projected = projectedShipDate(graph, blast);
   const insufficient = evidence?.state !== 'complete' || datesUncertain || !cases.releaseCount || cases.riskLevel === 'UNKNOWN';
   const decision = cases.riskLevel === 'HIGH' ? 'Wait' : insufficient ? 'Need more evidence'
     : cases.actionPlan.recommendedVerdict === 'Approve Release' ? 'Ship' : 'Wait';
@@ -92,7 +94,11 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
           : <Text>No issues are visible in this release selection.</Text>}
         {insufficient ? <Text>{evidence?.reason || 'Not all release evidence is available yet.'}</Text> : null}
         {datesUncertain ? <Text>Some dependency dates cannot be trusted yet. Review the chain in Blast.</Text> : null}
-        {tab === 'readiness' ? <Text>{cases.actionPlan.oneLineRecommendation}</Text> : null}
+        {tab === 'readiness' ? <Stack space="space.050">
+          <Text>{cases.actionPlan.oneLineRecommendation}</Text>
+          <Text>{projected ? 'Projected ship date: ' + projected : 'No reliable projected ship date is available.'}</Text>
+          {evidence?.coverageLabel ? <Text>Ghost history: {evidence.coverageLabel}</Text> : null}
+        </Stack> : null}
         {tab === 'blockers' ? (blockers.length ? blockers.slice(0, 8).map((item) => (
           <Link key={item.key} href={graph.siteUrl + '/browse/' + item.key} openNewTab>
             {item.key}: {item.summary} ({item.daysLate} {item.daysLate === 1 ? 'day' : 'days'} late)
@@ -111,7 +117,7 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
           <>
             {owners.length ? owners.map((owner) => {
               const verified = teams.find((entry) => entry.ownerId === owner.ownerId);
-              return <Text key={owner.ownerId || owner.name}>{owner.name}: {owner.ticketKeys.join(', ')}{verified ? ' | ' + verified.teams.join(', ') : ' | No visible team'}</Text>;
+              return <Text key={owner.ownerId || owner.name}>{owner.name}: {owner.ticketKeys.join(', ')}{verified ? ' | ' + verified.teams.join(', ') : ' | No team verified by Teamwork Graph'}</Text>;
             }) : <Text>No affected Jira assignees are visible.</Text>}
             {blast.findings.unassignedTicketKeys.length ? <Text>Unassigned affected issues: {blast.findings.unassignedTicketKeys.join(', ')}</Text> : null}
           </>
@@ -150,7 +156,9 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
       {rovoStatus === 'Ready' ? (
         <Stack space="space.050">
           <Label labelFor="release-agent-question">Ask Release Verdict Agent (optional)</Label>
-          <Textfield id="release-agent-question" name="release-agent-question" value={question} onChange={(event) => setQuestion(event.target.value)} />
+          <TextArea id="release-agent-question" name="release-agent-question" value={question}
+            maxLength={800} onChange={(event) => setQuestion(event.target.value)} />
+          <Text>{question.length}/800 characters</Text>
         </Stack>
       ) : null}
       <Inline space="space.100" shouldWrap>

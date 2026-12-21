@@ -36,6 +36,7 @@ export async function loadCourtroomSnapshot({
     versionId: selectedVersionId,
     siteUrl,
     timeZone,
+    dashboard: true,
   });
   const blast = computeBlastRadius(graph);
   const history = historicalFindingsForCourtroom(historicalRisk);

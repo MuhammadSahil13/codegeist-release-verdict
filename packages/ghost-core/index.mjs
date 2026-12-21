@@ -1,5 +1,5 @@
 import {
-  analyzeMatch,
+  evaluateHistoricalEntry,
   extractAdfText,
   extractKeywords,
   isHistoricalIssueExcluded,
@@ -37,7 +37,9 @@ function quoteJql(value) {
 }
 
 function findingOrder(left, right) {
-  return right.score - left.score
+  const severityRank = { HIGH: 3, MEDIUM: 2, LOW: 1 };
+  return (severityRank[right.severity] || 0) - (severityRank[left.severity] || 0)
+    || right.score - left.score
     || left.source.localeCompare(right.source)
     || String(left.id).localeCompare(String(right.id));
 }
@@ -144,14 +146,8 @@ async function searchPastJiraIssues({
       .map((comment) => extractAdfText(comment.body))
       .join(' ');
     const labels = (fields.labels || []).join(' ');
-    const analysis = analyzeMatch(`${summary}. ${description} ${comments} ${labels}`, keywords);
-    if (!analysis.matchedKeywords.length) continue;
-    if (!analysis.matchedRisks.length && analysis.matchedKeywords.length < 2) continue;
-
-    const severity = analysis.matchedRisks.length >= 2
-      || (analysis.matchedRisks.length >= 1 && analysis.matchedKeywords.length >= 2)
-      ? 'HIGH'
-      : analysis.matchedRisks.length ? 'MEDIUM' : 'LOW';
+    const analysis = evaluateHistoricalEntry({ source: 'JIRA', title: summary, text: [description, comments, labels].join(' ') }, keywords);
+    if (!analysis) continue;
     const contactName = fields.assignee?.displayName || fields.reporter?.displayName || '';
     const contactRole = fields.assignee?.displayName ? 'Assignee' : fields.reporter?.displayName ? 'Reporter' : '';
     findings.push({
@@ -162,7 +158,7 @@ async function searchPastJiraIssues({
       status: fields.status?.name || 'Unknown',
       contactName,
       contactRole,
-      severity,
+      severity: analysis.severity,
       score: analysis.score,
       matchedKeywords: analysis.matchedKeywords,
       matchedRisks: analysis.matchedRisks,
@@ -199,12 +195,8 @@ async function searchConfluencePages(keywords, siteUrl, forgeClient) {
       const id = content.id || title;
       if (findings.has(id)) continue;
       const excerpt = completeExcerpt(stripHtml(item.excerpt || ''));
-      const analysis = analyzeMatch(`${title}. ${excerpt}`, keywords);
-      if (!analysis.matchedKeywords.length) continue;
-      if (!analysis.matchedRisks.length && analysis.matchedKeywords.length < 2) continue;
-      const severity = analysis.matchedRisks.length
-        ? 'HIGH'
-        : 'MEDIUM';
+      const analysis = evaluateHistoricalEntry({ source: 'CONFLUENCE', title, text: excerpt }, keywords);
+      if (!analysis) continue;
       const webui = content._links?.webui || item.url || '';
       const url = webui.startsWith('http')
         ? webui
@@ -216,7 +208,7 @@ async function searchConfluencePages(keywords, siteUrl, forgeClient) {
         source: 'CONFLUENCE',
         title,
         status: 'Confluence Page',
-        severity,
+        severity: analysis.severity,
         score: analysis.score,
         matchedKeywords: analysis.matchedKeywords,
         matchedRisks: analysis.matchedRisks,

@@ -203,7 +203,7 @@ export function BlastRadiusPanel({
   return (
     <Stack space="space.200">
       <Text color="color.text.subtle">
-        Shows which main blockers delay downstream stories and shift your projected ship date.
+        Butterfly Effect follows Jira dependency links to show which blockers delay downstream stories and shift your projected ship date.
       </Text>
       <Inline space="space.150" alignBlock="center" spread="space-between" shouldWrap>
         <Inline space="space.100" alignBlock="center" shouldWrap>
@@ -464,10 +464,10 @@ export function BlastRadiusPanel({
             <SectionMessage
               appearance={data.teamworkGraph.failed ? 'warning' : 'information'}
               title={teamLabels.length
-                ? 'Teams for affected Jira assignees'
+                ? 'Teamwork Graph: verified teams for affected Jira assignees'
                 : data.teamworkGraph.failed
-                  ? 'Could not check all team memberships'
-                  : 'No visible teams for the affected Jira assignees'}
+                  ? 'Teamwork Graph could not check all team memberships'
+                  : 'Teamwork Graph found no visible teams for the affected Jira assignees'}
             >
               {teamLabels.map((owner) => (
                 <Text key={owner.ownerId}>{owner.name}: {owner.teams.join(', ')}</Text>

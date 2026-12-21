@@ -8,6 +8,7 @@ import {
   validSpaceKey,
 } from './logic.mjs';
 import { countLabel } from '../text.mjs';
+import { verdictDecisionLabel } from '../dashboard/presentation.mjs';
 
 export async function listCourtroomSpaces() {
   const response = await api.asUser().requestConfluence(
@@ -85,7 +86,7 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
     managedMarker(APP_LABEL, cases.projectKey, escapeXml(releaseName), escapeXml(normalizedSpaceKey)),
     `<h1>Release Verdict: ${escapeXml(releaseName)}</h1>`,
     `<p><strong>Project:</strong> ${escapeXml(cases.projectKey)}</p>`,
-    `<p><strong>Decision:</strong> ${escapeXml(verdict)}</p>`,
+    `<p><strong>Decision:</strong> ${escapeXml(verdictDecisionLabel(verdict))}</p>`,
     `<p><strong>Target date or conditions:</strong> ${escapeXml(targetDate.trim() || 'Not specified')}</p>`,
     `<p><strong>Rationale:</strong> ${escapeXml(rationale.trim())}</p>`,
     `<p><strong>Saved at:</strong> ${escapeXml(savedAt)}</p>`,

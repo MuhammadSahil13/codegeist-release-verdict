@@ -3,9 +3,9 @@ import { listBlastRadiusVersions, loadBlastRadius } from '../blast-radius/forge-
 import { computeBlastRadius, rankStoriesByImpact } from '../blast-radius/graph.mjs';
 import { buildCourtroomCases, historicalFindingsForCourtroom } from '../courtroom/logic.mjs';
 import { collectReleaseHistoricalRisk, getSavedReleaseVerdict } from '../dashboard/service';
-import { historicalRiskBatchSize, prioritizeHistoricalIssueKeys } from '../dashboard/history.mjs';
+import { historyCoverage, scanAgentHistory, prioritizeHistoricalIssueKeys } from '../dashboard/history.mjs';
 import { scanGhostHistory } from '@codegeist/ghost-core';
-import { assignedBlastOwners, affectedOwnerTeamLabels } from '../dashboard/presentation.mjs';
+import { assignedBlastOwners, affectedOwnerTeamLabels, projectedShipDate } from '../dashboard/presentation.mjs';
 import { uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
 const inputOf = (payload) => payload?.payload || payload || {};
@@ -55,12 +55,17 @@ async function snapshot(payload, context = {}, { includeTeamworkGraph = false } 
   const siteUrl = await readWithin(2500, () => siteOrigin({
     ...payload, context: { ...payload?.context, ...context },
   })).catch(() => '');
+  const requestedTimeZone = String(inputOf(payload).timeZone || '').slice(0, 80);
+  let timeZone = 'UTC';
+  try { timeZone = new Intl.DateTimeFormat('en', { timeZone: requestedTimeZone }).resolvedOptions().timeZone; }
+  catch { /* Direct Agent calls default to UTC when no usable zone was supplied. */ }
   const graph = await loadBlastRadius({
+    timeZone,
     projectKey, versionId: version?.id || '', siteUrl, includeTeamworkGraph, dashboard: true,
   });
   const blast = computeBlastRadius(graph);
   const selection = graph.nodes.filter((issue) => issue.inRelease);
-  return { graph, blast, selection, version, projectKey };
+  return { graph, blast, selection, version, projectKey, timeZone };
 }
 const issueLink = (siteUrl, key) => (siteUrl || '') + '/browse/' + encodeURIComponent(key);
 const graphWarnings = ({ graph, blast }) => [
@@ -124,7 +129,8 @@ export async function getBlastRadiusAction(payload = {}, context = {}) {
       verifiedOwnerTeams: affectedOwnerTeamLabels(impact.affectedOwners, graph.teamworkGraph?.owners),
       teamAvailability: graph.teamworkGraph?.status === 'ready' ? 'Team membership available for the owners listed.' : 'Not all affected Jira assignees have visible team memberships.',
       cyclePaths: shown.cycles, partial,
-      projectedShipDate: partial.length ? null : impact.impliedReleaseDate,
+      projectedShipDate: projectedShipDate(graph, shown),
+      calculationDate: graph.today, timeZone: data.timeZone,
       focus: rankStoriesByImpact(shown).slice(0, 5).map(attachLink),
     };
   } catch {
@@ -204,25 +210,24 @@ async function releaseEvidence(payload, context) {
   const { graph, blast, selection, version, projectKey } = data;
   const keys = selection.map(({ key }) => key);
   const priorityKeys = prioritizeHistoricalIssueKeys(keys, blast);
-  const sampled = priorityKeys.slice(0, historicalRiskBatchSize);
   const [sampleResult, verdictResult] = await Promise.allSettled([
-    readWithin(12500, () => collectReleaseHistoricalRisk(sampled, graph.siteUrl, {
+    scanAgentHistory(priorityKeys, (batch) => collectReleaseHistoricalRisk(batch, graph.siteUrl, {
       versionName: version?.name || '', excludedIssueKeys: keys,
     })),
     readWithin(12500, () => getSavedReleaseVerdict({ projectKey, fixVersion: version?.name || '', siteUrl: graph.siteUrl })),
   ]);
   const sample = sampleResult.status === 'fulfilled' ? sampleResult.value : { status: 'unavailable', scannedCount: 0, scans: [] };
   const verdict = verdictResult.status === 'fulfilled' ? verdictResult.value : { status: 'unavailable' };
-  const full = sample.scannedCount === keys.length && sample.status !== 'partial'
-    && sample.status !== 'unavailable';
+  const coverage = historyCoverage(sample, keys.length);
+  const full = coverage.complete;
   const history = historicalFindingsForCourtroom({
     ...sample, requestedCount: keys.length,
     status: full ? sample.status : 'partial',
   });
   const cases = buildCourtroomCases({ graph, blast, history });
   const partial = graphWarnings(data);
-  if (sampleResult.status === 'rejected') partial.push('The historical scan did not finish. Open Past Risks for the full scan.');
-  else if (!full) partial.push('Past history checked ' + sample.scannedCount + ' of ' + keys.length + ' retrieved issues. Open Past Risks for the full scan.');
+  if (!full) partial.push('Ghost history checked ' + coverage.scannedCount + ' of ' + coverage.requestedCount
+    + ' retrieved issues; the Agent scan did not finish all sources. Open Past Risks for the full scan.');
   if (verdict.status === 'unavailable') partial.push('The saved Confluence verdict could not be checked.');
   return {
     projectKey, release: version?.name || 'All project issues',
@@ -230,6 +235,8 @@ async function releaseEvidence(payload, context) {
       : (!selection.length || partial.length || cases.riskLevel === 'UNKNOWN') ? 'Need more evidence'
         : cases.actionPlan.recommendedVerdict === 'Approve Release' ? 'Ship' : 'Wait',
     riskLevel: cases.riskLevel, issueCount: cases.releaseCount, doneCount: cases.doneCount,
+    historyCoverage: coverage, calculationDate: graph.today, timeZone: data.timeZone,
+    projectedShipDate: projectedShipDate(graph, blast),
     blockers: blast.findings.activeBlockers.map((item) => ({ ...item, url: issueLink(graph.siteUrl, item.key) })),
     impactedCount: blast.findings.blockedItems.length,
     bufferedCount: blast.findings.bufferedItems.length,

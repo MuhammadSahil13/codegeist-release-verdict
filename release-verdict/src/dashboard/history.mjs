@@ -189,3 +189,40 @@ export function evidenceStatus({ historicalRisk, historyLoading = false, graph =
     reason: unavailableReason || [historyWarning, graphWarning].filter(Boolean).join(' '),
   };
 }
+
+/** Rovo has one invocation deadline, unlike the dashboard's per-ticket requests. */
+export async function scanAgentHistory(keys, scanBatch, { maxIssues = 20, milliseconds = 9000 } = {}) {
+  const selected = keys.slice(0, maxIssues);
+  const results = [];
+  let expired = false;
+  let timer;
+  const scan = async () => {
+    for (let offset = 0; offset < selected.length && !expired; offset += historicalRiskBatchSize) {
+      const batch = await Promise.resolve().then(() =>
+        scanBatch(selected.slice(offset, offset + historicalRiskBatchSize))).catch(() => null);
+      if (batch && !expired) results.push(batch);
+    }
+  };
+  try {
+    await Promise.race([scan(), new Promise((resolve) => {
+      timer = setTimeout(() => { expired = true; resolve(); }, milliseconds);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+  const scannedCount = results.reduce((sum, batch) => sum + batch.scannedCount, 0);
+  return {
+    scannedCount,
+    scans: results.flatMap((batch) => batch.scans),
+    status: scannedCount === keys.length && results.every((batch) => batch.status === 'ready')
+      ? 'ready' : scannedCount ? 'partial' : 'unavailable',
+  };
+}
+
+export function historyCoverage(scan, requestedCount) {
+  return {
+    scannedCount: scan.scannedCount || 0,
+    requestedCount,
+    complete: scan.scannedCount === requestedCount && scan.status === 'ready',
+  };
+}

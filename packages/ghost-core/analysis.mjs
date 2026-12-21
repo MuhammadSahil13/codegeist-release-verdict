@@ -10,6 +10,7 @@ const STOP_WORDS = new Set([
   'confirm', 'verify', 'check', 'ensure', 'review', 'prepare', 'document',
   'validate', 'coordinate', 'implement', 'complete', 'follow', 'steps',
   'details', 'notes', 'status', 'report', 'list', 'only', 'same', 'other',
+  'verification', 'operations', 'checklist', 'launch', 'readiness', 'testing', 'test', 'plan', 'regression', 'checks', 'release',
   'one', 'two', 'three', 'new', 'old', 'all', 'any', 'can', 'how',
 ]);
 
@@ -54,9 +55,14 @@ export function deriveSearchTerms(parts) {
 
 export function analyzeMatch(candidateText, keywords) {
   const text = String(candidateText || '');
-  const lower = text.toLowerCase();
-  const matchedKeywords = keywords.filter((keyword) => lower.includes(keyword));
-  const matchedRisks = RISK_TERMS.filter((term) => lower.includes(term));
+  const hasTerm = (value, term) => {
+    const tokens = value.toLowerCase().match(/[a-z0-9]+/g) || [];
+    const words = term.toLowerCase().match(/[a-z0-9]+/g) || [];
+    return words.length > 0 && tokens.some((_, start) =>
+      words.every((word, index) => tokens[start + index] === word));
+  };
+  const matchedKeywords = [...new Set(keywords)].filter((keyword) => hasTerm(text, keyword));
+  const matchedRisks = RISK_TERMS.filter((term) => hasTerm(text, term));
   const score = matchedKeywords.length * 2 + matchedRisks.length * 3;
   const sentences = text
     .split(/(?<=[.!?])\s+|\n+/)
@@ -66,9 +72,8 @@ export function analyzeMatch(candidateText, keywords) {
   let bestSnippet = sentences[0] || text;
   let bestSentenceScore = -1;
   for (const sentence of sentences) {
-    const lowerSentence = sentence.toLowerCase();
-    const sentenceScore = matchedRisks.filter((risk) => lowerSentence.includes(risk)).length * 3
-      + matchedKeywords.filter((keyword) => lowerSentence.includes(keyword)).length * 2;
+    const sentenceScore = matchedRisks.filter((risk) => hasTerm(sentence, risk)).length * 3
+      + matchedKeywords.filter((keyword) => hasTerm(sentence, keyword)).length * 2;
     if (sentenceScore > bestSentenceScore) {
       bestSentenceScore = sentenceScore;
       bestSnippet = sentence;
@@ -91,10 +96,15 @@ export function evaluateHistoricalEntry(entry, keywords) {
   const priorVerdict = entry.source === 'CONFLUENCE' && /release verdict|verdict:/i.test(entry.title || '');
   if (!priorVerdict && !analysis.matchedRisks.length && analysis.matchedKeywords.length < 2) return null;
 
-  const severity = analysis.matchedRisks.length >= 2
-    || (analysis.matchedRisks.length > 0 && analysis.matchedKeywords.length >= 2)
-    ? 'HIGH'
-    : analysis.matchedRisks.length ? 'MEDIUM' : 'LOW';
+  const title = String(entry.title || '');
+  const incidentTitle = /\b(?:incident|post[- ]?mortem|outage|double charges?|duplicate charges?)\b/i.test(title);
+  const routineTitle = /\b(?:verification|checklists?|runbooks?|test plans?|release notes)\b/i.test(title)
+    || /\b(?:launch|release|operations)\s+(?:plan|readiness|checklist)\b/i.test(title);
+  // Planning and verification pages can mention contingencies without recording a past failure.
+  const severity = routineTitle && !incidentTitle && !priorVerdict ? 'LOW'
+    : analysis.matchedRisks.length > 0 && analysis.matchedKeywords.length >= 2
+      ? 'HIGH'
+      : analysis.matchedRisks.length ? 'MEDIUM' : 'LOW';
   return {
     ...entry,
     source: priorVerdict ? 'VERDICT' : entry.source,

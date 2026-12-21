@@ -99,7 +99,11 @@ export async function getSavedReleaseVerdict({ projectKey, fixVersion, siteUrl =
 
     const data = await response.json();
     const pages = (data.results || [])
-      .filter((item) => /release verdict/i.test(item.title || item.content?.title || ''))
+      .filter((item) => {
+        const prefix = ('Release Verdict - ' + projectKey.toUpperCase() + ' - ' + (fixVersion || 'All project issues') + ' - ').toLowerCase();
+        const title = String(item.title || item.content?.title || '').toLowerCase();
+        return title.startsWith(prefix) && /^\d{4}-\d{2}-\d{2}t/.test(title.slice(prefix.length));
+      })
       .sort((left, right) =>
         String(right.lastModified || '').localeCompare(String(left.lastModified || '')));
     const latest = pages[0];
@@ -109,7 +113,8 @@ export async function getSavedReleaseVerdict({ projectKey, fixVersion, siteUrl =
     return {
       status: 'saved',
       title: latest.title || content.title || 'Saved release verdict',
-      url: pageUrl(content._links?.webui || latest.url, siteUrl),
+      url: pageUrl(content._links?.webui || latest.url, siteUrl)
+        || (content.id ? `${siteUrl}/wiki/pages/viewpage.action?pageId=${encodeURIComponent(content.id)}` : ''),
       lastModified: latest.lastModified || null,
     };
   } catch (error) {
