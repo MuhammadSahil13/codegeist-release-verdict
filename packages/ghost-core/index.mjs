@@ -1,4 +1,5 @@
 import {
+  analyzeMatch,
   evaluateHistoricalEntry,
   extractAdfText,
   extractKeywords,
@@ -147,7 +148,9 @@ async function searchPastJiraIssues({
       .join(' ');
     const labels = (fields.labels || []).join(' ');
     const analysis = evaluateHistoricalEntry({ source: 'JIRA', title: summary, text: [description, comments, labels].join(' ') }, keywords);
-    if (!analysis) continue;
+    // Historical risk is not generic issue similarity: a Jira candidate needs
+    // corroborating terms and evidence of a prior problem.
+    if (!analysis || analysis.severity === 'LOW' || analysis.matchedKeywords.length < 2) continue;
     const contactName = fields.assignee?.displayName || fields.reporter?.displayName || '';
     const contactRole = fields.assignee?.displayName ? 'Assignee' : fields.reporter?.displayName ? 'Reporter' : '';
     findings.push({
@@ -171,57 +174,99 @@ async function searchPastJiraIssues({
   return { findings: findings.sort(findingOrder).slice(0, 5), status: 'ok', query: jql };
 }
 
-async function searchConfluencePages(keywords, siteUrl, forgeClient) {
+async function searchConfluencePages(keywords, siteUrl, forgeClient, upstream = []) {
   const { api, route } = requireForgeClient(forgeClient);
-  if (!keywords.length) return { findings: [], status: 'ok' };
-  const topKeywords = keywords.slice(0, 5)
-    .map((keyword) => keyword.replace(/[^a-z0-9]/g, ''))
-    .filter(Boolean);
-  if (!topKeywords.length) return { findings: [], status: 'ok' };
-
-  const cql = `type = "page" AND (${topKeywords.map((keyword) => `text ~ "${keyword}"`).join(' OR ')})`;
-  try {
-    const response = await api.asUser().requestConfluence(
-      route`/wiki/rest/api/search?cql=${cql}&limit=15&excerpt=indexed`,
-      { headers: { Accept: 'application/json' } },
-    );
-    if (!response.ok) return { findings: [], status: `unavailable (${response.status})` };
-    const data = await response.json();
-    const findings = new Map();
-    for (const item of data.results || []) {
-      const content = item.content || {};
-      const title = item.title || content.title || 'Untitled Page';
-      if (isLowRelevanceConfluencePage(title)) continue;
-      const id = content.id || title;
-      if (findings.has(id)) continue;
-      const excerpt = completeExcerpt(stripHtml(item.excerpt || ''));
-      const analysis = evaluateHistoricalEntry({ source: 'CONFLUENCE', title, text: excerpt }, keywords);
-      if (!analysis) continue;
-      const webui = content._links?.webui || item.url || '';
-      const url = webui.startsWith('http')
-        ? webui
-        : siteUrl
-          ? `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`
-          : `/wiki${webui}`;
-      findings.set(id, {
-        id,
-        source: 'CONFLUENCE',
-        title,
-        status: 'Confluence Page',
-        severity: analysis.severity,
-        score: analysis.score,
-        matchedKeywords: analysis.matchedKeywords,
-        matchedRisks: analysis.matchedRisks,
-        snippet: analysis.snippet || excerpt || 'Matching Confluence document found.',
-        fullSnippet: analysis.fullSnippet || excerpt,
-        url,
-        updatedAt: item.lastModified || null,
-      });
+  const topKeywords = keywords.slice(0, 5);
+  const incidentTerms = [...new Set([
+    ...upstream.flatMap((item) => item.keywords.slice(0, 4)), ...keywords,
+  ])].slice(0, 12);
+  if (!incidentTerms.length) return { findings: [], status: 'ok' };
+  const termsQuery = (terms) => terms.map((keyword) => `text ~ "${keyword}"`).join(' OR ');
+  const read = async (cql) => {
+    try {
+      const response = await api.asUser().requestConfluence(
+        route`/wiki/rest/api/search?cql=${cql}&limit=15&excerpt=indexed`,
+        { headers: { Accept: 'application/json' } },
+      );
+      if (!response.ok) return { rows: [], status: `unavailable (${response.status})` };
+      return { rows: (await response.json()).results || [], status: 'ok' };
+    } catch {
+      return { rows: [], status: 'unavailable (request failed)' };
     }
-    return { findings: [...findings.values()].sort(findingOrder).slice(0, 5), status: 'ok' };
-  } catch (error) {
-    return { findings: [], status: `unavailable (${error?.message || 'request failed'})` };
+  };
+  const broad = topKeywords.length
+    ? read(`type = "page" AND (${termsQuery(topKeywords)})`)
+    : Promise.resolve({ rows: [], status: 'ok' });
+  // A generic text search can fill all result slots with plans and reference pages.
+  const incident = read('type = "page" AND (title ~ "incident" OR title ~ "postmortem" OR title ~ "outage" OR title ~ "rollback")'
+    + ` AND (${termsQuery(incidentTerms)})`);
+  const searches = await Promise.all([broad, incident]);
+  const status = searches.find((result) => result.status !== 'ok')?.status || 'ok';
+  const findings = new Map();
+  let expanded = 0;
+  // Score incident candidates first, so generic hits don't consume the body-read budget.
+  for (const item of [...searches[1].rows, ...searches[0].rows]) {
+    const content = item.content || {};
+    const title = item.title || content.title || 'Untitled Page';
+    if (isLowRelevanceConfluencePage(title)) continue;
+    const id = content.id || title;
+    if (findings.has(id)) continue;
+    const excerpt = completeExcerpt(stripHtml(item.excerpt || ''));
+    const entry = { source: 'CONFLUENCE', title, text: excerpt };
+    let direct = evaluateHistoricalEntry(entry, keywords);
+    if (direct?.severity === 'MEDIUM' && expanded < 2
+      && /^\d+$/.test(String(content.id)) && /\b(?:incident|postmortem|outage|rollback)\b/i.test(title)) {
+      expanded++;
+      try {
+        const body = await api.asUser().requestConfluence(
+          route`/wiki/api/v2/pages/${content.id}?body-format=storage`,
+          { headers: { Accept: 'application/json' } },
+        );
+        if (body.ok) {
+          const html = (await body.json()).body?.storage?.value || '';
+          if (html) {
+            entry.text = stripHtml(html).slice(0, 12000);
+            direct = evaluateHistoricalEntry(entry, keywords);
+          }
+        }
+      } catch {
+        // The visible search excerpt remains valid if the richer page read fails.
+      }
+    }
+    const inherited = direct?.severity === 'HIGH' ? null : upstream.map(({ key, keywords: terms }) => {
+      const match = evaluateHistoricalEntry(entry, terms);
+      return match?.severity === 'HIGH' ? { key, match } : null;
+    }).filter(Boolean).sort((left, right) => right.match.score - left.match.score)[0];
+    const analysis = inherited?.match || direct;
+    if (!analysis) continue;
+    const context = inherited ? `Via upstream blocker ${inherited.key}: ` : '';
+    // A source body can explain why it matched even when the title has more risk terms.
+    const bodyEvidence = entry.text !== excerpt
+      ? analyzeMatch(entry.text, inherited?.match.matchedKeywords || keywords) : null;
+    const detail = bodyEvidence?.matchedKeywords.length && bodyEvidence.matchedRisks.length
+      ? bodyEvidence : analysis;
+    const webui = content._links?.webui || item.url || '';
+    const url = webui.startsWith('http')
+      ? webui
+      : siteUrl
+        ? `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`
+        : `/wiki${webui}`;
+    findings.set(id, {
+      id,
+      source: 'CONFLUENCE',
+      title,
+      status: 'Confluence Page',
+      severity: analysis.severity,
+      score: analysis.score,
+      matchedKeywords: analysis.matchedKeywords,
+      matchedRisks: analysis.matchedRisks,
+      snippet: context + (detail.snippet || excerpt || 'Matching Confluence document found.'),
+      fullSnippet: context + (detail.fullSnippet || excerpt),
+      url,
+      updatedAt: item.lastModified || null,
+    });
   }
+  return { findings: [...findings.values()].sort(findingOrder).slice(0, 5), status };
 }
 
 export async function searchHistoricalRecords(input, forgeClient) {
@@ -233,6 +278,7 @@ export async function searchHistoricalRecords(input, forgeClient) {
     currentFixVersions = [],
     excludedIssueKeys = [],
     excludedFixVersionNames = [],
+    upstream = [],
   } = input;
   const client = requireForgeClient(forgeClient);
   if (typeof projectKey !== 'string' || !/^[A-Z][A-Z0-9_]*$/i.test(projectKey)) {
@@ -251,7 +297,7 @@ export async function searchHistoricalRecords(input, forgeClient) {
       excludedIssueKeys,
       excludedFixVersionNames,
     }),
-    searchConfluencePages(terms, siteUrl, client),
+    searchConfluencePages(terms, siteUrl, client, upstream),
   ]);
   const findings = [...jiraHistory.findings, ...confluenceHistory.findings]
     .sort(findingOrder)
@@ -326,6 +372,13 @@ export async function scanGhostHistory(issueKey, siteUrl = '', options = {}) {
   const labels = fields.labels || [];
   const components = (fields.components || []).map((component) => component.name);
   const keywords = extractKeywords(summary, description, labels, components);
+  // Use only currently visible immediate blockers, not generic "relates to" links.
+  const upstream = (fields.issuelinks || []).flatMap(({ type, inwardIssue }) => {
+    if (type?.inward?.trim().toLowerCase() !== 'is blocked by' || !isIssueKey(inwardIssue?.key)
+      || inwardIssue.fields?.status?.statusCategory?.key === 'done') return [];
+    const words = extractKeywords(inwardIssue.fields?.summary, '');
+    return words.length >= 2 ? [{ key: inwardIssue.key, keywords: words }] : [];
+  }).slice(0, 3);
   const [history, mitigation] = await Promise.all([
     searchHistoricalRecords({
       projectKey,
@@ -333,6 +386,7 @@ export async function scanGhostHistory(issueKey, siteUrl = '', options = {}) {
       keywords,
       siteUrl,
       currentFixVersions: fields.fixVersions || [],
+      upstream,
       excludedIssueKeys,
       excludedFixVersionNames,
     }, forgeClient),

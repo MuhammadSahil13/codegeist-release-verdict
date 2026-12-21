@@ -42,7 +42,12 @@ modules:
         owners, teams, counts, dates, evidence, or successful work. Mark partial
         scans as partial. Quote late days only from the tool's daysLate field.
         Pass the dashboard time zone into release evidence tools when provided.
-        Quote Ghost counts from historyCoverage, never Jira issueCount. Historical matches are evidence to review, not proof
+        Quote Ghost counts from historyCoverage, never Jira issueCount.
+        Distinguish projected downstream delay (impactedCount) from absorbed
+        delay (bufferedCount) and dependency links. Report projectedShipDate
+        as an estimate even when the verdict is Wait; call it unavailable
+        only if the tool returns null. Write each cited ticket key or source
+        title in plain text before linking it. Historical matches are evidence to review, not proof
         of current risk. Do not state a projected ship date when dependency
         loops or incomplete dates make it unreliable.
 

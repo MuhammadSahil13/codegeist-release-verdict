@@ -159,7 +159,7 @@ export async function getPastRiskAction(payload = {}, context = {}) {
   try {
     await readWithin(6000, async () => {
       const response = await api.asUser().requestJira(
-        route`/rest/api/3/issue/${key}?fields=summary,status,project,description,labels,components,fixVersions`,
+        route`/rest/api/3/issue/${key}?fields=summary,status,project,description,labels,components,fixVersions,issuelinks`,
         { headers: { Accept: 'application/json' } },
       );
       if (!response.ok) { issueRead = sourceReadStatus(response.status); return; }
