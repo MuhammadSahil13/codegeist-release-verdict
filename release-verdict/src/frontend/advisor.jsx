@@ -3,6 +3,7 @@ import { Button, Inline, Label, Link, Lozenge, SectionMessage, Stack, Text, Text
 import { rovo } from '@forge/bridge';
 import { buildCourtroomCases, historicalFindingsForCourtroom } from '../courtroom/logic.mjs';
 import { affectedOwnerTeamLabels, assignedBlastOwners, projectedShipDate } from '../dashboard/presentation.mjs';
+import { advisorSurface } from '../dashboard/operator.mjs';
 import { evidenceSpaceLabel, groupConfluenceEvidence, uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
 const prompts = [
@@ -11,20 +12,25 @@ const prompts = [
   ['history', 'What happened before?', 'Show past risks with Jira and Confluence evidence.'],
   ['owners', 'Who owns risky work?', 'Who owns the blockers and which teams can this site verify?'],
   ['verdict', 'Saved verdict', 'Show the Courtroom decision and link its saved Confluence page.'],
+  ['setup', 'Prepare demo', 'Plan the Shopping App v2.0 demo setup. Read the destination and preview only; do not create or reset records.'],
   ['rescue', 'Make a rescue plan', 'Propose the smallest safe rescue plan without changing records.'],
 ];
 
 const agentName = 'Release Verdict Agent';
 const agentKey = 'release-verdict-advisor';
 
-export function AdvisorPanel({ graph, blast, history, evidence, verdict, releaseLabel, onOpenCourtroom }) {
-  const [tab, setTab] = useState('readiness');
+export function AdvisorPanel({ visible, sourcePanel, graph, blast, history, evidence, verdict,
+  releaseLabel, demoSpaceKey, onOpenCourtroom, onPrepareDemo }) {
+  const origin = advisorSurface(sourcePanel);
+  const [selectedTab, setTab] = useState(null);
+  const tab = selectedTab || origin.tab;
   const [rovoStatus, setRovoStatus] = useState('Checking');
   const [statusAttempt, setStatusAttempt] = useState(0);
   const [question, setQuestion] = useState('');
   const [opening, setOpening] = useState(false);
   const [launchError, setLaunchError] = useState('');
   useEffect(() => {
+    if (!visible) return undefined;
     let active = true;
     Promise.resolve().then(() => rovo.isEnabled()).then((enabled) => {
       if (active) setRovoStatus(enabled ? 'Ready' : 'Unavailable on this site');
@@ -32,7 +38,7 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
       if (active) setRovoStatus('Could not check');
     });
     return () => { active = false; };
-  }, [statusAttempt]);
+  }, [statusAttempt, visible]);
 
   const open = async () => {
     if (!graph?.projectKey || rovoStatus !== 'Ready' || opening) return;
@@ -46,6 +52,8 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
       await rovo.open({
         type: 'forge', agentName, agentKey,
         prompt: 'Project: ' + graph.projectKey + '. ' + scope
+          + '\nOpened from: ' + origin.label
+          + (tab === 'setup' && demoSpaceKey ? '\nVisible Confluence space selected in Tools: ' + demoSpaceKey : '')
           + '\nDashboard time zone: ' + Intl.DateTimeFormat().resolvedOptions().timeZone
           + '\nUser question: ' + selectedPrompt
           + '\nStart with a read-only inspection. Do not change any records from this message; present a plan first if a write is requested.',
@@ -56,6 +64,7 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
       setOpening(false);
     }
   };
+  if (!visible) return null;
   if (!graph || !blast) return <Text>Waiting for Jira release evidence.</Text>;
 
   const cases = buildCourtroomCases({ graph, blast, history: historicalFindingsForCourtroom(history) });
@@ -67,6 +76,7 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
   const decision = cases.riskLevel === 'HIGH' ? 'Wait' : insufficient ? 'Need more evidence'
     : cases.actionPlan.recommendedVerdict === 'Approve Release' ? 'Ship' : 'Wait';
   const owners = assignedBlastOwners(blast.findings.affectedOwners);
+  const teamLookupFailed = Boolean(graph.teamworkGraph?.failed);
   const teams = affectedOwnerTeamLabels(blast.findings.affectedOwners, graph.teamworkGraph?.owners);
   const rescue = cases.actionPlan;
   const namedRelease = releaseLabel && releaseLabel !== 'All project issues';
@@ -78,6 +88,7 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
     <Stack space="space.150">
       <Inline space="space.100" shouldWrap>
         <Lozenge appearance={rovoStatus === 'Ready' ? 'success' : 'default'}>Rovo: {rovoStatus}</Lozenge>
+        <Text>{origin.label} · {graph.projectKey} · {releaseLabel}</Text>
         <Text>The Advisor briefing is read-only. Release Verdict Agent works in Rovo Chat, after you review and confirm any changes.</Text>
       </Inline>
       {rovoStatus === 'Could not check' ? (
@@ -86,7 +97,7 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
       <Inline space="space.075" shouldWrap>
         {prompts.map(([id, label]) => (
           <Button key={id} appearance={tab === id ? 'primary' : 'subtle'}
-            isSelected={tab === id} onClick={() => { setTab(id); setQuestion(''); }}>{label}</Button>
+            isSelected={tab === id} onClick={() => setTab(id)}>{label}</Button>
         ))}
       </Inline>
       <SectionMessage appearance={decision === 'Ship' ? 'information' : 'warning'} title={decision}>
@@ -115,12 +126,19 @@ export function AdvisorPanel({ graph, blast, history, evidence, verdict, release
         )) : <Text>No historical matches are available to cite yet.</Text>) : null}
         {tab === 'owners' ? (
           <>
+            {teamLookupFailed ? <Text>Team data temporarily unavailable. Jira assignees are still listed.</Text> : null}
             {owners.length ? owners.map((owner) => {
               const verified = teams.find((entry) => entry.ownerId === owner.ownerId);
-              return <Text key={owner.ownerId || owner.name}>{owner.name}: {owner.ticketKeys.join(', ')}{verified ? ' | ' + verified.teams.join(', ') : ' | No team verified by Teamwork Graph'}</Text>;
+              return <Text key={owner.ownerId || owner.name}>{owner.name}: {owner.ticketKeys.join(', ')}{verified ? ' | ' + verified.teams.join(', ') : teamLookupFailed ? '' : ' | No team verified by Teamwork Graph'}</Text>;
             }) : <Text>No affected Jira assignees are visible.</Text>}
             {blast.findings.unassignedTicketKeys.length ? <Text>Unassigned affected issues: {blast.findings.unassignedTicketKeys.join(', ')}</Text> : null}
           </>
+        ) : null}
+        {tab === 'setup' ? (
+          <Stack space="space.075">
+            <Text>Preview which sample records are missing in the current Jira project and your chosen Confluence space. The preview does not write records.</Text>
+            <Button appearance="subtle" onClick={onPrepareDemo}>Open demo setup review</Button>
+          </Stack>
         ) : null}
         {tab === 'rescue' ? (
           <Text>This is a read-only proposal, not a decision to ship. No Jira or Confluence records changed.</Text>

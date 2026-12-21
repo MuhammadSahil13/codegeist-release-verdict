@@ -178,3 +178,39 @@ test('Blast Graph reports when no usable owner IDs exist without a zero-source s
   const noOwners = await enrichAffectedOwnersWithTeams([]);
   assert.equal(noOwners.status.status, 'ready');
 });
+
+test('transient team lookups retry once while permissions and validation do not retry', async () => {
+  const owner = [{ ownerId: 'viewer', name: 'Jira Assignee', ticketKeys: ['KAN-4'] }];
+  const team = { data: { atlassianUserInTeams: { edges: [{ node: { displayName: 'Payments' } }] } } };
+  for (const [statuses, expectedCalls, expectedTeam] of [
+    [[503, 200], 2, true], [[429, 503, 200], 2, false],
+    [[403, 200], 1, false], [[400, 200], 1, false],
+  ]) {
+    let calls = 0;
+    const result = await enrichAffectedOwnersWithTeams(owner, {
+      request: async () => response(team, statuses[calls++]),
+    });
+    assert.equal(calls, expectedCalls);
+    assert.equal(result.owners[0].name, 'Jira Assignee');
+    assert.equal(result.owners[0].teams.length > 0, expectedTeam);
+    assert.equal(result.status.failureMessage, expectedTeam ? '' : 'Team data temporarily unavailable');
+  }
+});
+
+test('verified team edges survive a partial GraphQL error without exposing details', async () => {
+  let calls = 0;
+  const result = await enrichAffectedOwnersWithTeams([{ ownerId: 'viewer', name: 'Jira Assignee', ticketKeys: ['KAN-4'] }], {
+    request: async () => {
+      calls += 1;
+      return response({
+        data: { atlassianUserInTeams: { edges: [{ node: { displayName: 'Payments' } }] } },
+        errors: [{ message: 'internal detail', extensions: { code: 'FORBIDDEN' } }],
+      });
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.owners[0].teams[0].name, 'Payments');
+  assert.equal(result.status.status, 'partial');
+  assert.equal(result.status.failureMessage, 'Team data temporarily unavailable');
+  assert.doesNotMatch(JSON.stringify(result), /internal detail/);
+});

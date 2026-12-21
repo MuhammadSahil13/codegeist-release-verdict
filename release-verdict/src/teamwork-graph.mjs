@@ -87,6 +87,15 @@ function graphRequest(query, variables, operationName) {
   return api.asUser().requestTeamworkGraph(query, variables, operationName);
 }
 
+export const teamDataFailureMessage = 'Team data temporarily unavailable';
+
+const transientGraphCodes = new Set([
+  'TIMEOUT', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT', 'THROTTLED', 'RATE_LIMITED', 'SERVICE_UNAVAILABLE', 'GATEWAY_TIMEOUT', 'INTERNAL_SERVER_ERROR',
+]);
+const retryableGraphFailure = (error) => transientGraphCodes.has(error?.code)
+  || error?.name === 'TimeoutError' || transientGraphCodes.has(error?.cause?.code);
+const retryableGraphStatus = (status) => [408, 429, 500, 502, 503, 504].includes(status);
 export async function readGraphConnection({
   queryName,
   variables,
@@ -100,24 +109,49 @@ export async function readGraphConnection({
   const cursors = new Set();
   let after;
 
+  let retried = false;
   for (let page = 0; page < maxPages; page += 1) {
-    const response = await request(
-      definition.document,
-      { ...variables, first: pageSize, ...(after ? { after } : {}) },
-      definition.operationName,
-    );
-    if (!response?.ok) {
-      throw new Error(`Teamwork Graph request failed (HTTP ${response?.status ?? 'unknown'}).`);
+    let connection;
+    let incomplete = false;
+    for (;;) {
+      try {
+        const response = await request(
+          definition.document,
+          { ...variables, first: pageSize, ...(after ? { after } : {}) },
+          definition.operationName,
+        );
+        if (!response?.ok) {
+          const error = new Error(`Teamwork Graph request failed (HTTP ${response?.status ?? 'unknown'}).`);
+          error.transient = retryableGraphStatus(response?.status);
+          throw error;
+        }
+        const body = await response.json();
+        connection = body?.data?.[definition.connection];
+        const validConnection = Array.isArray(connection?.edges);
+        if (body?.errors?.length) {
+          if (validConnection && connection.edges.some((edge) => edge?.node)) {
+            incomplete = true;
+            break;
+          }
+          const error = new Error(`Teamwork Graph query failed: ${body.errors.map((item) => item.message || 'Unknown GraphQL error').join('; ')}`);
+          // Never retry a mixed response containing permission, validation, or other permanent failures.
+          error.transient = body.errors.every((item) => transientGraphCodes.has(item?.extensions?.code));
+          throw error;
+        }
+        if (!validConnection) throw new Error(`Teamwork Graph response is missing ${definition.connection}.`);
+        break;
+      } catch (error) {
+        if (!retried && (error?.transient || retryableGraphFailure(error))) {
+          retried = true;
+          continue;
+        }
+        if (items.length) return { items, truncated: false, incomplete: true };
+        throw error;
+      }
     }
-
-    const body = await response.json();
-    if (body?.errors?.length) {
-      throw new Error(`Teamwork Graph query failed: ${body.errors.map((error) => error.message || 'Unknown GraphQL error').join('; ')}`);
-    }
-
-    const connection = body?.data?.[definition.connection];
-    if (!connection || !Array.isArray(connection.edges)) {
-      throw new Error(`Teamwork Graph response is missing ${definition.connection}.`);
+    if (incomplete) {
+      items.push(...connection.edges.map((edge) => edge?.node).filter(Boolean));
+      return { items, truncated: false, incomplete: true };
     }
     items.push(...connection.edges.map((edge) => edge?.node).filter(Boolean));
 
@@ -165,6 +199,7 @@ function makeGraphStatus({ requested, succeeded, empty, failed, truncated, sourc
     truncated,
     sourceCount,
     errors,
+    failureMessage: failed && subject === 'team membership' ? teamDataFailureMessage : '',
     // Concrete reason for a partial/unavailable status, shown next to the counts.
     reason: status === 'ready'
       ? ''
@@ -204,12 +239,12 @@ async function lookup(queryName, variables, metrics, request) {
   try {
     const result = await readGraphConnection({ queryName, variables, request });
     metrics.succeeded += 1;
+    if (result.incomplete) metrics.failed += 1;
     if (!result.items.length) metrics.empty += 1;
     if (result.truncated) metrics.truncated += 1;
     return result.items;
-  } catch (error) {
+  } catch {
     metrics.failed += 1;
-    metrics.errors.push(error?.message || `${queryName} lookup failed.`);
     return [];
   }
 }

@@ -45,6 +45,7 @@ import {
   spaceOptionLabel,
   toolsStoryRisk,
 } from '../dashboard/presentation.mjs';
+import { operatorTrace } from '../dashboard/operator.mjs';
 import { countLabel } from '../text.mjs';
 import { BlastRadiusPanel } from './blast-radius';
 import { EvidenceNotice } from './evidence';
@@ -429,6 +430,7 @@ function CourtroomPanel({
   evidence,
   onRefresh,
   onVerdictSaved,
+  onDeclined,
 }) {
   const [spaces, setSpaces] = useState([]);
   const [spaceKey, setSpaceKey] = useState('');
@@ -620,7 +622,10 @@ function CourtroomPanel({
           {confirmation.rows.map((row) => <Text key={row}>{row}</Text>)}
           <Text>{confirmation.boundary}</Text>
           <Inline space="space.100">
-            <Button onClick={() => setConfirmation(null)}>Cancel</Button>
+            <Button onClick={() => {
+              setConfirmation(null);
+              onDeclined?.();
+            }}>Decline · no changes</Button>
             <Button appearance="primary" isDisabled={actionBusy || saving || !confirmation.rows.length}
               onClick={confirmAction}>Confirm exact changes</Button>
           </Inline>
@@ -844,9 +849,9 @@ function CourtroomPanel({
   );
 }
 
-function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, onSeeded }) {
+function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount,
+  spaceKey, setSpaceKey, onDeclined, onSeeded }) {
   const [spaces, setSpaces] = useState([]);
-  const [spaceKey, setSpaceKey] = useState('');
   const [loadingSpaces, setLoadingSpaces] = useState(true);
   const [seeding, setSeeding] = useState(false);
   const [seedPreview, setSeedPreview] = useState(null);
@@ -860,14 +865,14 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
       if (!active) return;
       if (result?.error) throw new Error(result.error);
       setSpaces(result);
-      setSpaceKey(defaultSpaceKey(result));
+      setSpaceKey((current) => result.some((space) => space.key === current) ? current : defaultSpaceKey(result));
     }).catch((error) => {
       if (active) setSeedError('Could not load Confluence spaces. Try again.');
     }).finally(() => {
       if (active) setLoadingSpaces(false);
     });
     return () => { active = false; };
-  }, []);
+  }, [setSpaceKey]);
 
   const previewSeed = async () => {
     setLoadingSeedPreview(true);
@@ -941,8 +946,10 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
           {!seedPreview.createVersion && !seedPreview.createIssues.length && !seedPreview.createPages.length
             && !seedPreview.createDependencies.length ? <Text>Nothing is missing. No changes are needed.</Text> : null}
           <Inline space="space.100">
-            <Button onClick={() => setSeedPreview(null)}>Cancel</Button>
-            <Button appearance="primary" isDisabled={seeding} onClick={() => {
+            <Button onClick={() => { setSeedPreview(null); onDeclined?.(); }}>Decline · no changes</Button>
+            <Button appearance="primary" isDisabled={seeding || !(
+              seedPreview.createVersion || seedPreview.createIssues.length || seedPreview.createPages.length || seedPreview.createDependencies.length
+            )} onClick={() => {
               const { projectKey: target, spaceKey: space, preview } = seedPreview;
               setSeedPreview(null);
               seedScenario({ projectKey: target, spaceKey: space, preview });
@@ -993,6 +1000,10 @@ function Dashboard() {
   const [verdictLoading, setVerdictLoading] = useState(false);
   const [error, setError] = useState('');
   const [activePanel, setActivePanel] = useState('');
+  const [advisorPinned, setAdvisorPinned] = useState(false);
+  const [demoSpaceKey, setDemoSpaceKey] = useState('');
+  const [operatorRun, setOperatorRun] = useState(null);
+  const [operatorOutcome, setOperatorOutcome] = useState(null);
   const requestSequence = useRef(0);
   const historyCache = useRef(new Map());
 
@@ -1270,6 +1281,16 @@ function Dashboard() {
       : 'Waiting for live Jira data',
   };
 
+  const isAdvisorVisible = activePanel === 'advisor' || advisorPinned;
+  const reviewCurrent = operatorRun?.projectKey === projectKey && operatorRun?.versionId === versionId;
+  const trace = reviewCurrent ? operatorTrace({ graph, blast, evidence, verdict, loading, verdictLoading, error }) : null;
+  const beginReview = () => {
+    if (!projectKey || loading || !graph) return;
+    setOperatorRun({ projectKey, versionId });
+    setOperatorOutcome(null);
+    setActivePanel('butterfly');
+    loadProject(projectKey, versionId, true);
+  };
   const refresh = () => {
     if (projectKey) loadProject(projectKey, versionId, true);
   };
@@ -1389,6 +1410,45 @@ function Dashboard() {
           </Button>
         ))}
       </Inline>
+
+      <Inline space="space.100" shouldWrap>
+        {activePanel !== 'advisor' ? <Button appearance="subtle" onClick={() => setAdvisorPinned((value) => !value)}>
+          {advisorPinned ? 'Hide Advisor briefing' : 'Open Advisor here'}
+        </Button> : null}
+        <Button appearance="subtle" isDisabled={loading || !graph} onClick={beginReview}>Start guided release review</Button>
+      </Inline>
+
+      <AdvisorPanel visible={isAdvisorVisible} sourcePanel={activePanel} graph={graph} blast={blast}
+        history={historicalRisk} evidence={evidence} verdict={verdict} releaseLabel={selectedVersion} demoSpaceKey={demoSpaceKey}
+        onOpenCourtroom={() => { setAdvisorPinned(true); setActivePanel('courtroom'); }}
+        onPrepareDemo={() => { setAdvisorPinned(true); setActivePanel('judge-tools'); }} />
+
+      {trace ? (
+        <SectionMessage appearance={trace.partial ? 'warning' : 'information'}
+          title={trace.finished ? (trace.partial ? 'Review finished with gaps' : 'Release review finished') : 'Release review in progress'}>
+          <Stack space="space.075">
+            <Text>{projectKey} · {selectedVersion}. This review only reads records.</Text>
+            {trace.steps.map(({ label, state, panel, detail }) => (
+              <Inline key={panel} space="space.075" shouldWrap>
+                <Text>{label}: {state}{detail ? ' · ' + detail : ''}</Text>
+                <Button appearance="subtle" onClick={() => setActivePanel(panel)}>Open {moduleCards.find((card) => card.id === panel).title}</Button>
+              </Inline>
+            ))}
+            {trace.finished ? (
+              <Text>{trace.partial ? 'Review the gaps before relying on these results.' : 'The displayed Jira and Confluence reads finished. Review Courtroom for the decision.'}</Text>
+            ) : null}
+            {verdict.status === 'saved' && verdict.url ? <Link href={verdict.url} openNewTab>Open saved Confluence verdict</Link> : null}
+            <Button appearance="subtle" onClick={() => setOperatorRun(null)}>Close review trace</Button>
+          </Stack>
+        </SectionMessage>
+      ) : null}
+      {operatorOutcome?.projectKey === projectKey && operatorOutcome?.versionId === versionId ? (
+        <SectionMessage appearance={operatorOutcome.partial ? 'warning' : 'information'} title={operatorOutcome.title}>
+          <Text>{operatorOutcome.detail}</Text>
+          {operatorOutcome.url ? <Link href={operatorOutcome.url} openNewTab>Open saved Confluence verdict</Link> : null}
+          <Button appearance="subtle" onClick={() => setOperatorOutcome(null)}>Dismiss result</Button>
+        </SectionMessage>
+      ) : null}
 
       {normalizedSearch ? (
         <Stack space="space.100">
@@ -1571,27 +1631,31 @@ function Dashboard() {
               verdict={verdict}
               siteUrl={siteUrl}
               onRefresh={refresh}
-              onVerdictSaved={setVerdict}
-            />
-          ) : null}
-          {activePanel === 'advisor' ? (
-            <AdvisorPanel
-              graph={graph} blast={blast} history={historicalRisk} evidence={evidence}
-              verdict={verdict} releaseLabel={selectedVersion}
-              onOpenCourtroom={() => setActivePanel('courtroom')}
+              onVerdictSaved={(saved) => {
+                setVerdict(saved);
+                setOperatorOutcome({ projectKey, versionId, title: 'Verdict published', detail: saved.title, url: saved.url });
+              }}
+              onDeclined={() => setOperatorOutcome({
+                projectKey, versionId, title: 'Change declined', detail: 'No Jira or Confluence records changed.',
+              })}
             />
           ) : null}
           {activePanel === 'judge-tools' ? (
             <JudgeToolsPanel
+              spaceKey={demoSpaceKey}
+              setSpaceKey={setDemoSpaceKey}
               graph={graph}
               projectKey={projectKey}
               siteUrl={siteUrl}
               doneCount={doneCount}
               releaseCount={releaseCount}
+              onDeclined={() => setOperatorOutcome({ projectKey, versionId, title: 'Demo setup declined', detail: 'No Jira or Confluence records changed.' })}
               onSeeded={(result) => {
-                if (result?.versionId) setVersionId(String(result.versionId));
+                const seededVersionId = result.versionId ? String(result.versionId) : versionId;
+                setOperatorOutcome({ projectKey, versionId: seededVersionId, title: 'Demo setup finished',
+                  detail: `Created ${result.createdIssues} Jira issues and ${result.createdPages} Confluence pages; reused ${result.existingIssues} existing issues.` });
                 setActivePanel('butterfly');
-                refresh();
+                loadProject(projectKey, seededVersionId, true);
               }}
             />
           ) : null}

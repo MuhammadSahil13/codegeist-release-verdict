@@ -463,10 +463,10 @@ export function BlastRadiusPanel({
           {data.teamworkGraph && ownerNames.length ? (
             <SectionMessage
               appearance={data.teamworkGraph.failed ? 'warning' : 'information'}
-              title={teamLabels.length
-                ? 'Teamwork Graph: verified teams for affected Jira assignees'
-                : data.teamworkGraph.failed
-                  ? 'Teamwork Graph could not check all team memberships'
+              title={data.teamworkGraph.failed
+                ? 'Team data temporarily unavailable'
+                : teamLabels.length
+                  ? 'Teamwork Graph: verified teams for affected Jira assignees'
                   : 'Teamwork Graph found no visible teams for the affected Jira assignees'}
             >
               {teamLabels.map((owner) => (

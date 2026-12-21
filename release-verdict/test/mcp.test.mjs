@@ -13,7 +13,7 @@ const inject = (source, replacements) => import(moduleUrl(Object.entries(replace
 test('Forge manifest resolves every agent and MCP reference and exposes only one ticket view', () => {
   const manifest = read('../manifest.yml').replace(/\r\n/g, '\n');
   const index = read('../src/index.js');
-  const source = ['../src/rovo/releaseAdvisorActions.js', '../src/mcp/handlers.js', '../src/rovo/advisorEvidenceActions.js', '../src/rovo/verdictActions.js', '../src/rovo/jiraConfirmedActions.js'].map(read).join('\n');
+  const source = ['../src/rovo/releaseAdvisorActions.js', '../src/mcp/handlers.js', '../src/rovo/advisorEvidenceActions.js', '../src/rovo/verdictActions.js', '../src/rovo/jiraConfirmedActions.js', '../src/seeder/rovo.js'].map(read).join('\n');
   const section = (name, next) => manifest.split('  ' + name + ':\n')[1].split('  ' + next + ':\n')[0];
   const refs = [section('rovo:agent', 'rovo:mcp'), section('rovo:mcp', 'action')]
     .flatMap((part) => [...part.matchAll(/^        - ([a-z][a-z-]+)$/gm)].map((match) => match[1]));
@@ -21,9 +21,9 @@ test('Forge manifest resolves every agent and MCP reference and exposes only one
   const funcs = new Map([...manifest.matchAll(/^    - key: ([\w-]+)\n      handler: index\.(\w+)$/gm)]
     .map(([, name, fn]) => [name, fn]));
   for (const key of funcs.keys()) assert.ok(key.length <= 23, key);
-  assert.doesNotMatch(section('rovo:mcp', 'action'), /preview-courtroom-verdict-update|update-courtroom-verdict|get-release-risk-label-state|add-release-risk-label|get-release-transition-plan|transition-release-issue|get-release-comment-plan|add-release-comment/);
-  assert.equal(refs.length, 24);
-  assert.equal(new Set(refs).size, 21);
+  assert.doesNotMatch(section('rovo:mcp', 'action'), /preview-courtroom-verdict-update|update-courtroom-verdict|get-release-risk-label-state|add-release-risk-label|get-release-transition-plan|transition-release-issue|get-release-comment-plan|add-release-comment|plan-shopping-demo/);
+  assert.equal(refs.length, 25);
+  assert.equal(new Set(refs).size, 22);
   assert.match(section('rovo:agent', 'rovo:mcp'), /name: Release Verdict Agent/);
   assert.equal(refs.filter((ref) => ref === 'get-priority-sprint-stories').length, 2);
   assert.equal(refs.filter((ref) => ref === 'match-active-story').length, 2);
@@ -43,7 +43,7 @@ test('Forge manifest resolves every agent and MCP reference and exposes only one
       assert.match(action, /confirmed:\n\s+title: .+\n\s+type: boolean\n\s+required: true/);
     }
   }
-  assert.equal(actions.length, 21);
+  assert.equal(actions.length, 22);
   assert.equal((manifest.match(/^  jira:issueContext:/gm) ?? []).length, 1);
   assert.doesNotMatch(manifest, /^  jira:issuePanel:/m);
   for (const [, path] of manifest.matchAll(/^    path: (\S+)$/gm)) {

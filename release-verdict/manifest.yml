@@ -79,7 +79,11 @@ modules:
         appropriate. After a write, re-read the affected Jira state before
         calling it verified. Report exact links, successful, failed, and
         unverified items separately; never silently retry a partial write.
+        For demo setup, call plan-shopping-demo. If a destination is missing,
+        show the visible options and ask the user to choose. Never seed or reset
+        from chat. Hand off to Release Verdict Tools for a fresh review and human confirmation.
       conversationStarters:
+        - Help me set up the Shopping App demo without changing anything yet.
         - Can we ship the selected Jira release today?
         - Which blockers and owners should the team focus on first?
         - Show past risks and the saved Courtroom verdict.
@@ -104,6 +108,7 @@ modules:
         - transition-release-issue
         - get-release-comment-plan
         - add-release-comment
+        - plan-shopping-demo
   rovo:mcp:
     - key: release-verdict-mcp
       name: Release Verdict MCP
@@ -535,7 +540,25 @@ modules:
           type: boolean
           required: true
           description: True only after explicit confirmation of the exact issue and comment text.
+    - key: plan-shopping-demo
+      name: Plan Shopping App Demo
+      function: planShoppingDemoFn
+      actionVerb: GET
+      description: Lists visible destinations or previews the exact Shopping App v2.0 sample data. Never creates or changes records.
+      inputs:
+        projectKey:
+          title: Jira Project
+          type: string
+          required: false
+          description: Optional exact project key. Omit to discover visible projects.
+        spaceKey:
+          title: Confluence Space
+          type: string
+          required: false
+          description: Optional exact space key. Omit to discover visible non-personal spaces.
   function:
+    - key: planShoppingDemoFn
+      handler: index.planShoppingDemoAction
     - key: getReleaseCommentFn
       handler: index.getReleaseCommentPlan
     - key: addReleaseCommentFn
