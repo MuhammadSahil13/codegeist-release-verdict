@@ -4,7 +4,8 @@ export const historicalRiskBatchSize = 3;
 export const partialGraphHistoryLimit = 18;
 
 export function dashboardHistoricalIssueKeys(orderedKeys, graph) {
-  return graph?.budgetLimited ? orderedKeys.slice(0, partialGraphHistoryLimit) : orderedKeys;
+  const limit = graph?.budgetLimited || !graph?.fixVersion ? partialGraphHistoryLimit : 24;
+  return orderedKeys.slice(0, limit);
 }
 
 const riskOrder = { LOW: 1, UNKNOWN: 1.5, MEDIUM: 2, HIGH: 3 };
@@ -77,6 +78,7 @@ export async function scanHistoricalIssuesInBatches(issueKeys, {
   // One automatic retry absorbs a transient Forge/Jira hiccup so a single flaky
   // request does not turn a full scan into a partial one.
   retries = 1,
+  maxDurationMs = null,
 }) {
   if (!(cache instanceof Map)) throw new Error('Historical scan cache must be a Map.');
   if (typeof scanIssue !== 'function') throw new Error('Historical scan callback is required.');
@@ -84,11 +86,12 @@ export async function scanHistoricalIssuesInBatches(issueKeys, {
   const records = () => keys.map((key) => cache.get(key)).filter(Boolean);
   const pending = keys.filter((key) => !cache.has(key));
 
+  const deadline = maxDurationMs > 0 ? Date.now() + maxDurationMs : Infinity;
   onProgress(records());
   for (let offset = 0; offset < pending.length; offset += historicalRiskBatchSize) {
-    if (!shouldContinue()) break;
+    if (!shouldContinue() || Date.now() >= deadline) break;
     const batch = pending.slice(offset, offset + historicalRiskBatchSize);
-    const results = await Promise.all(batch.map(async (issueKey) => {
+    const scanBatch = Promise.all(batch.map(async (issueKey) => {
       let failure = { issueKey, error: 'HistoricalRisk scan failed.' };
       for (let attempt = 0; attempt <= retries; attempt += 1) {
         try {
@@ -101,10 +104,20 @@ export async function scanHistoricalIssuesInBatches(issueKeys, {
         } catch (error) {
           failure = { issueKey, error: error?.message || 'HistoricalRisk scan failed.' };
         }
-        if (!shouldContinue()) break;
+        if (!shouldContinue() || Date.now() >= deadline) break;
       }
       return failure;
     }));
+    let timer;
+    const results = Number.isFinite(deadline)
+      ? await Promise.race([
+        scanBatch,
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); }),
+      ]).finally(() => clearTimeout(timer))
+      : await scanBatch;
+    // The Forge call itself may still resolve, but cannot mutate the finished
+    // view. The completed prior batches remain useful partial evidence.
+    if (!results) break;
     results.forEach((result) => cache.set(result.issueKey, result));
     onProgress(records());
   }
@@ -135,6 +148,8 @@ export function buildReleaseHistoryProgress(records, requestedCount, processedCo
         },
         findingsCount: scan.findingsCount,
         findings: scan.findings || [],
+        currentReleaseLinks: scan.currentReleaseLinks || [],
+        mitigation: scan.mitigation || null,
       },
     };
   });

@@ -1,3 +1,4 @@
+import { blastScopeCounts } from '../src/blast-radius/presentation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { displayState, summarizeBlastPresentation } from '../src/blast-radius/presentation.mjs';
@@ -35,4 +36,9 @@ test('partial data, cycles, and unknown dates suppress a misleading projection',
     assert.equal(summary.dateUncertain, true);
     assert.equal(summary.projectedReleaseDate, null);
   }
+});
+
+test('14 selected issues plus two linked issues have distinct denominators', () => {
+  const nodes = Array.from({ length: 16 }, (_, i) => ({ inRelease: i < 14 }));
+  assert.deepEqual(blastScopeCounts({ nodes, releaseCount: 14 }), { selected: 14, linkedContext: 2 });
 });

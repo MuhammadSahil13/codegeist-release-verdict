@@ -396,6 +396,14 @@ export async function scanGhostHistory(issueKey, siteUrl = '', options = {}) {
     }, forgeClient),
     readMitigation(issueKey, forgeClient),
   ]);
+  const currentReleaseLinks = (fields.issuelinks || []).flatMap(({ inwardIssue, outwardIssue, type }) =>
+    [[inwardIssue, type?.inward], [outwardIssue, type?.outward]].flatMap(([linked, relation]) =>
+      isIssueKey(linked?.key) ? [{
+        key: linked.key,
+        title: linked.fields?.summary || linked.key,
+        relation: relation || 'Linked work',
+        url: (siteUrl || '') + '/browse/' + encodeURIComponent(linked.key),
+      }] : []));
   const allFindings = history.findings;
   const headline = allFindings.length
     ? `${countLabel(allFindings.length, 'related past issue or doc', 'related past issues or docs')} found — review below before shipping.`
@@ -419,6 +427,7 @@ export async function scanGhostHistory(issueKey, siteUrl = '', options = {}) {
     riskLevel: history.riskLevel,
     headline,
     findings: allFindings,
+    currentReleaseLinks,
     findingsCount: allFindings.length,
     jiraStatus: history.jiraStatus,
     confluenceStatus: history.confluenceStatus,

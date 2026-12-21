@@ -10,6 +10,9 @@ function compactFinding(finding) {
     fullSnippet: finding.fullSnippet || finding.snippet,
     url: finding.url,
     matchedRisks: finding.matchedRisks || [],
+    score: finding.score || 0,
+    contactName: finding.contactName || '',
+    contactRole: finding.contactRole || '',
     teamworkGraph: finding.teamworkGraph || null,
   };
 }
@@ -50,7 +53,9 @@ export function buildHistoricalRiskContract(results, requestedCount, limitReache
       teamworkGraphStatus,
       teamworkGraphSourceCount,
       teamworkGraphErrors: data.teamworkGraph?.errors || [],
-      findings: findings.slice(0, 3).map(compactFinding),
+      findings: findings.map(compactFinding),
+      currentReleaseLinks: data.currentReleaseLinks || [],
+      mitigation: data.mitigation || null,
     });
   }
 

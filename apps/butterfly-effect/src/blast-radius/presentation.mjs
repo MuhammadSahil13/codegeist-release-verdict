@@ -31,3 +31,6 @@ export function summarizeBlastPresentation(graph, result) {
     projectedReleaseDate: dateUncertain ? null : findings.impliedReleaseDate,
   };
 }
+export function blastScopeCounts(graph) {
+  return { selected: graph.releaseCount, linkedContext: graph.nodes.filter((issue) => !issue.inRelease).length };
+}

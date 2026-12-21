@@ -1,7 +1,9 @@
+import { evidenceSpaceLabel, groupConfluenceEvidence } from '../dashboard/evidence-identity.mjs';
 import api, { route } from '@forge/api';
 import { assertReviewedVerdict, buildVerdictUpdate, managedMarker, persistReviewedVerdict } from './verdict-update.mjs';
 import {
   escapeXml,
+  verdictPageTitle,
   findSpaceByKey,
   matchesPublishedVerdict,
   normalizeSpaceKey,
@@ -39,15 +41,18 @@ function caseList(items, emptyText) {
 
 function evidenceList(findings) {
   if (!findings.length) return '<p>No matching historical findings were returned.</p>';
-  return `<ul>${findings.map((finding) => {
-    const text = `${finding.title}: ${finding.snippet || ''}`;
-    return `<li>${finding.url
-      ? `<a href="${escapeXml(finding.url)}">${escapeXml(text)}</a>`
-      : escapeXml(text)}</li>`;
+  return `<ul>${groupConfluenceEvidence(findings).map((finding) => {
+    const text = finding.snippet ? `${finding.title}: ${finding.snippet}` : finding.title;
+    const sources = [finding, ...finding.evidenceCopies];
+    const copies = finding.evidenceCopies.filter(({ url }) => url).map((copy) =>
+      ` <a href="${escapeXml(copy.url)}">${escapeXml(evidenceSpaceLabel(copy))}</a>`).join('');
+    const matched = [...new Set(sources.flatMap(({ matchedIssueKeys }) => matchedIssueKeys || []))];
+    const primary = finding.url ? `<a href="${escapeXml(finding.url)}">${escapeXml(text)}</a>` : escapeXml(text);
+    return `<li>${primary}${copies}${matched.length ? ` (Matches ${escapeXml(matched.join(', '))})` : ''}</li>`;
   }).join('')}</ul>`;
 }
 
-export async function publishVerdict({ snapshot, record, siteUrl }) {
+export async function publishVerdict({ record, siteUrl }) {
   if (record?.contract !== 'ReleaseVerdictSnapshot/v1') {
     throw new Error('Save a server-reviewed live verdict snapshot, not a browser draft.');
   }
@@ -68,18 +73,15 @@ export async function publishVerdict({ snapshot, record, siteUrl }) {
     throw new Error(`Confluence space "${normalizedSpaceKey}" was not found or is not accessible.`);
   }
 
-  const cases = snapshot.cases;
   const savedAt = new Date().toISOString();
   const releaseName = record.fixVersion || 'All project issues';
-  const title = `Release Verdict - ${cases.projectKey} - ${releaseName} - ${savedAt}`;
-  const findings = [
-    ...snapshot.history.jiraFindings,
-    ...snapshot.history.confluenceFindings,
-  ].slice(0, 10);
+  const title = verdictPageTitle(record.projectKey, releaseName, savedAt);
+  const included = record.issues.filter((issue) => issue.linkable);
+  const excluded = record.issues.filter((issue) => !issue.linkable);
   const body = [
-    managedMarker(APP_LABEL, cases.projectKey, escapeXml(releaseName), escapeXml(normalizedSpaceKey)),
+    managedMarker(APP_LABEL, record.projectKey, escapeXml(releaseName), escapeXml(normalizedSpaceKey)),
     `<h1>Release Verdict: ${escapeXml(releaseName)}</h1>`,
-    `<p><strong>Project:</strong> ${escapeXml(cases.projectKey)}</p>`,
+    `<p><strong>Project:</strong> ${escapeXml(record.projectKey)}</p>`,
     `<p><strong>Decision:</strong> ${escapeXml(record.decision.label)}</p>`,
     `<p><strong>Courtroom recommendation:</strong> ${escapeXml(record.decision.recommendedLabel)}</p>`,
     `<p><strong>Target date or conditions:</strong> ${escapeXml(record.targetDate)}</p>`,
@@ -89,17 +91,19 @@ export async function publishVerdict({ snapshot, record, siteUrl }) {
     `<p><strong>Snapshot:</strong> ${record.counts.doneCount} of ${countLabel(record.counts.releaseCount, 'issue')} Done; ${countLabel(record.counts.blockerCount, 'active blocker')}; ${countLabel(record.counts.highRiskCount, 'high-risk historical match', 'high-risk historical matches')}.</p>`,
     `<p><strong>Dependency impact:</strong> ${escapeXml(record.impactSummary)}</p>`,
     '<h2>Ship case</h2>',
-    caseList(cases.shipCase, 'No positive evidence was available.'),
+    caseList(record.caseDetails.ship, 'No positive evidence was available.'),
     '<h2>Do not ship case</h2>',
-    caseList(cases.dontShipCase, 'No blocking evidence was found in the connected sources.'),
+    caseList(record.caseDetails.hold, 'No blocking evidence was found in the connected sources.'),
     '<h2>Next steps</h2>',
-    caseList([cases.actionPlan?.oneLineRecommendation].filter(Boolean), 'Review the blockers and confirm the next release decision in Jira.'),
+    caseList([record.recommendation].filter(Boolean), 'Review the blockers and confirm the next release decision in Jira.'),
     '<h2>Caveats</h2>',
-    caseList(cases.caveats || [], 'None.'),
+    caseList(record.caseDetails.caveats, 'None.'),
     '<h2>Release issues and active blockers</h2>',
-    `<ul>${record.issues.map((issue) => issueLink(siteUrl, issue)).join('')}</ul>`,
+    `<ul>${included.map((issue) => issueLink(siteUrl, issue)).join('')}</ul>`,
+    '<h2>Excluded blocker keys</h2>',
+    excluded.length ? `<ul>${excluded.map((issue) => issueLink(siteUrl, issue)).join('')}</ul>` : '<p>No unreadable blocker keys were excluded.</p>',
     '<h2>Historical evidence</h2>',
-    evidenceList(findings),
+    evidenceList(record.evidence),
   ].join('');
 
   const response = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {

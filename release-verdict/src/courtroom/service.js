@@ -41,7 +41,7 @@ export async function loadCourtroomSnapshot({
     dashboard: true,
   });
   const blast = computeBlastRadius(graph);
-  const history = historicalFindingsForCourtroom(historicalRisk);
+  const history = historicalFindingsForCourtroom(historicalRisk, graph.nodes.filter((issue) => issue.inRelease).map(({ key }) => key));
   const snapshot = { graph, blast, history, historicalRisk };
   return { ...snapshot, cases: buildCourtroomCases(snapshot) };
 }
@@ -121,7 +121,7 @@ export async function saveCourtroomVerdict({
     spaceKey: preview.spaceKey,
   });
   assertReviewedVerdictSnapshot(preview, current);
-  return publishVerdict({ snapshot, record: current, siteUrl });
+  return publishVerdict({ record: current, siteUrl });
 }
 
 /**

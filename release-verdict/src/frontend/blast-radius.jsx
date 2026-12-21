@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import { recoveryExplanation } from '../blast-radius/recovery-copy.mjs';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Button, ButtonGroup, Heading, Icon, Inline, Label, Link, Lozenge, SectionMessage,
   Select, Spinner, Stack, Text, Textfield, xcss,
@@ -139,7 +140,9 @@ export function BlastRadiusPanel({
   error,
   evidence,
   onRefresh,
+  onTeamLookupStatus,
 }) {
+  const [dismissedCompression, setDismissedCompression] = useState(null);
   const [simKey, setSimKey] = useState('');
   const [simDays, setSimDays] = useState('3');
   const [layout, setLayout] = useState('graph');
@@ -157,6 +160,17 @@ export function BlastRadiusPanel({
   );
   const baseByKey = useMemo(() => new Map((live?.items ?? []).map((issue) => [issue.key, issue])), [live]);
   const shown = sim ?? live;
+  const teamLookupCallback = useRef(onTeamLookupStatus);
+  useEffect(() => { teamLookupCallback.current = onTeamLookupStatus; }, [onTeamLookupStatus]);
+  useEffect(() => {
+    if (loading || error || !data || !live) return;
+    const hasAssignees = assignedBlastOwners(live.findings.affectedOwners).length > 0;
+    const reported = data.teamworkGraph?.status;
+    const status = !hasAssignees && !data.partial && !data.limited ? 'not-needed'
+      : (data.partial || data.limited) && reported !== 'unavailable' ? 'partial'
+        : ['ready', 'unavailable', 'partial'].includes(reported) ? reported : 'unavailable';
+    teamLookupCallback.current?.(status);
+  }, [data, error, live, loading]);
   const simTradeoff = useMemo(
     () => (sim ? summarizeSimulationTradeoff(live, sim, simKey, Number(simDays)) : null),
     [live, sim, simKey, simDays],
@@ -166,6 +180,8 @@ export function BlastRadiusPanel({
     [shown],
   );
 
+  const compressionKey = compressionPlan && JSON.stringify([projectKey, data?.fixVersion, simKey, simDays, compressionPlan]);
+  const incompleteProjection = Boolean(data?.partial || data?.limited || shown?.cycles.length || shown?.uncertainReleaseDate || live?.cycles.length || live?.uncertainReleaseDate);
   const issueDetails = shown?.items.find((issue) => issue.key === detail);
   const groups = [...new Set((shown?.items ?? []).flatMap((issue) => issue.groups))].sort();
   const cascadeKeys = new Set(shown?.findings.cascadeKeys || []);
@@ -253,7 +269,7 @@ export function BlastRadiusPanel({
             title={blastPlainHeadline(shown, data)}
           >
             <Text>
-              Computed {new Date(data.computedAt).toLocaleString()} · {data.nodes.length} Jira issues loaded ({data.releaseCount} in selection).
+              Computed {new Date(data.computedAt).toLocaleString()} · {countLabel(data.releaseCount, 'selected issue')} loaded; {countLabel(data.nodes.filter((issue) => !issue.inRelease).length, 'linked context issue')} loaded.
             </Text>
           </SectionMessage>
 
@@ -280,7 +296,7 @@ export function BlastRadiusPanel({
                     : (shipStatusAtRisk ? 'At risk' : 'On track') + ': ' + (shown.findings.impliedReleaseDate ?? 'No date')}
                 </Heading>
                 <Text>
-                  {data.releaseDate ? `Target release: ${data.releaseDate}` : 'Based on latest impacted due date'}
+                  {data.releaseDate ? `Jira target ship date: ${data.releaseDate}` : 'No target ship date set in Jira.'}
                 </Text>
               </Stack>
             </Box>
@@ -318,9 +334,11 @@ export function BlastRadiusPanel({
           </Inline>
 
           {/* Schedule Compression Hint when downstream slack exists */}
-          {compressionPlan ? (
+          {compressionPlan && !incompleteProjection && dismissedCompression !== compressionKey ? (
             <SectionMessage appearance="information" title="Rovo Schedule Compression Option">
               <Text>{compressionPlan.recommendation}</Text>
+              <Text>This is a proposal. No Jira dates have changed.</Text>
+              <Button appearance="subtle" onClick={() => setDismissedCompression(compressionKey)}>Dismiss proposal</Button>
             </SectionMessage>
           ) : null}
 
@@ -386,11 +404,12 @@ export function BlastRadiusPanel({
               {simKey && !validSlip ? <Text>Enter a whole number from 0 to 60.</Text> : null}
               {simTradeoff ? (
                 <SectionMessage
-                  appearance={simTradeoff.safeToDelay ? 'confirmation' : 'warning'}
-                  title={simTradeoff.safeToDelay ? 'What-if trade-off: Low priority impact' : 'What-if trade-off: High-Priority work hit'}
+                  appearance={!incompleteProjection && simTradeoff.safeToDelay ? 'information' : 'warning'}
+                  title={incompleteProjection ? 'What-if preview: partial evidence' : simTradeoff.safeToDelay ? 'What-if trade-off: Low priority impact' : 'What-if trade-off: review affected work'}
                 >
-                  <Text>{simTradeoff.headline}</Text>
-                  <Text>Jira has not changed. Live projected release: {live.findings.impliedReleaseDate ?? 'No date'}.</Text>
+                  <Text>{incompleteProjection ? 'Not all dependencies or dates could be verified. Do not use this preview to decide whether to slip.' : simTradeoff.headline}</Text>
+                  <Text>{recoveryExplanation(live, sim, data, incompleteProjection)}</Text>
+                  <Text>Reset returns to the live Jira baseline. It does not move dates or recover time in Jira.</Text>
                 </SectionMessage>
               ) : null}
             </Stack>
@@ -477,9 +496,7 @@ export function BlastRadiusPanel({
                 <Text key={owner.ownerId}>{owner.name}: {owner.teams.join(', ')}</Text>
               ))}
               <Text>
-                {data.teamworkGraph.status !== 'ready' && data.teamworkGraph.reason
-                  ? `${data.teamworkGraph.reason} `
-                  : ''}
+                {data.teamworkGraph.failed ? 'Refresh to retry. A failed lookup does not mean an assignee has no team. ' : ''}
                 Jira assignees and the dependency chain are shown even when team data is missing.
               </Text>
             </SectionMessage>

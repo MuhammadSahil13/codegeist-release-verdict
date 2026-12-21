@@ -5,7 +5,8 @@ import { buildReleaseHistoryProgress, dashboardHistoricalIssueKeys, evidenceStat
 test('a timeout-limited live graph scans only the first 18 prioritized history keys', () => {
   const keys = Array.from({ length: 27 }, (_, index) => 'KAN-' + (index + 1));
   assert.deepEqual(dashboardHistoricalIssueKeys(keys, { budgetLimited: true }), keys.slice(0, 18));
-  assert.deepEqual(dashboardHistoricalIssueKeys(keys, {}), keys);
+  assert.deepEqual(dashboardHistoricalIssueKeys(keys, {}), keys.slice(0, 18));
+  assert.deepEqual(dashboardHistoricalIssueKeys(keys, { fixVersion: 'Named release' }), keys.slice(0, 24));
 });
 
 test('a finished preview does not stay scanning or certify unscanned history', () => {

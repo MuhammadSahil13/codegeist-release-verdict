@@ -191,3 +191,45 @@ export function blastPlainHeadline(result, graph) {
   // when it is embedded in the longer Blast headline.
   return scope + ': ' + summary + (summary.endsWith('.') ? ' ' : '. ') + next;
 }
+
+
+export function cleanEvidenceSnippet(value) {
+  const named = { nbsp: ' ', amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', hellip: '…' };
+  return String(value || '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (raw, entity) => {
+      if (!entity.startsWith('#')) return named[entity.toLowerCase()] ?? ' ';
+      const number = /^#x/i.test(entity) ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+      return number > 0 && number <= 0x10ffff ? String.fromCodePoint(number) : raw;
+    })
+    .replace(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/gi, ' ')
+    .replace(/<\/?[a-z][^>]*(?:>|$)/gi, ' ')
+    .replace(/\{\/?(?:link|anchor)\b[^}]*\}|\[\/?(?:link|anchor)\b[^\]]*\]/gi, ' ')
+    .replace(/(?:^|\s)\/(?:link|anchor)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function releaseStoryRows(nodes = [], blockers = [], maxRows = 5) {
+  const order = new Map(blockers.map(({ key }, index) => [key, index]));
+  return nodes.filter((issue) => issue.inRelease || order.has(issue.key))
+    .sort((a, b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity)
+      || Number(a.done) - Number(b.done) || a.key.localeCompare(b.key, 'en', { numeric: true }))
+    .slice(0, Math.max(order.size, maxRows))
+    .map((issue) => ({ ...issue, outsideSelection: !issue.inRelease }));
+}
+
+export function scopedIssueText(done, selected, loaded) {
+  const context = Math.max(0, loaded - selected);
+  return done + '/' + selected + ' selected Jira issues Done.'
+    + (context ? ' Plus ' + countLabel(context, 'linked issue') + ' loaded for context, not counted in the selection.' : '');
+}
+
+export function isScopedVerdictTitle(value, projectKey, fixVersion) {
+  const prefix = 'Release Verdict - ' + String(projectKey || '').toUpperCase()
+    + ' - ' + (fixVersion || 'All project issues') + ' - ';
+  const title = String(value || '');
+  if (!title.toLowerCase().startsWith(prefix.toLowerCase())) return false;
+  const stamp = title.slice(prefix.length);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/i.test(stamp)
+    || /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3})? UTC$/i.test(stamp);
+}
