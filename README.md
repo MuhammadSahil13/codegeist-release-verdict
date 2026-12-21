@@ -1,8 +1,24 @@
 # Release Verdict
 
-**Make the ship-or-delay call in Jira, with evidence you can open.** Release Verdict brings overdue blockers, related incidents, and the team's release decision into one project view. It was built for the Codegeist 2026 **Software Teams** category.
+**Release Verdict helps software teams decide whether to ship by putting Jira blockers, past incidents, and the evidence behind the call in one place.**
+
+[Watch the demo GIF](https://github.com/MuhammadSahil13/codegeist-release-verdict/blob/main/docs/demo/release-verdict-demo.gif) · [Try it in Jira](#quick-start) · [See how it works](#under-the-hood)
+
+In the **Shopping App v2.0** demo, the team is about to ship one-click payment. The Payment API is overdue, and a previous incident shows how retries can charge a customer twice. Would you ship? Release Verdict brings those clues together and recommends **Wait**, so the team knows what to check before releasing.
 
 ![Release Verdict demo: live release risks, dependency blockers, and the Rovo Agent in Jira](docs/demo/release-verdict-demo.gif)
+
+## Highlights
+
+- **See what slips when a ticket slips.** Trace blockers with Blast Radius and try a delay without editing Jira.
+- **Catch a familiar risk before it repeats.** Ghost links to similar issues and incident pages so you can review what went wrong last time.
+- **Make a decision the team can revisit.** Courtroom brings together the case for shipping or waiting. Keep the decision in Confluence, or ask the optional Rovo Agent to explain the evidence.
+
+## Quick start
+
+1. On a test site with the integrated app installed, open your Jira project and choose **Release Verdict**.
+2. Select **Shopping App v2.0** if it exists, or choose an existing release. If the app isn't installed, see [development setup](#setup-and-local-checks).
+3. Open **Blast** to follow the overdue blocker, then **Advisor** for the recommendation and supporting evidence.
 
 ## Judge walkthrough
 
@@ -17,6 +33,18 @@ Open a Jira project, then choose **Release Verdict** in the project navigation (
 | 5. Open **Advisor** | Try **What is blocked?**. On a Rovo-enabled site, click **Open Release Verdict Agent** and ask “Which live Jira releases are visible for project PLAT?” Replace `PLAT` with your project key. | The in-app briefing is read-only. The separate Rovo Agent can use live release context; any supported write requires an explicit confirmation. |
 
 **Sample data on a fresh site.** Only use the seeder in a project and Confluence space designated for testing. In **Tools**, choose the space and click **Review sample scenario (Shopping App v2.0)**. Check the Jira project, space, and preview, then click **Confirm sample data** only if you want the writes. The scenario contains 20 linked Jira issues and three Confluence pages. Repeat runs reuse marked sample records. The app then reads those records from Jira and Confluence, not from a static demo screen.
+
+## Under the hood
+
+![How Release Verdict reads Jira and Confluence evidence, with optional Rovo, MCP and Teamwork Graph integrations.](docs/architecture/release-verdict.svg)
+
+- **Start with the work.** Choose a release in Jira or open a ticket. Forge loads the relevant Jira issues, dates, and links. Ghost looks for similar issues and incident pages; Courtroom looks for the saved verdict in Confluence. Teamwork Graph can add related work and team context if it has a match.
+- **See where the answer came from.** Blast Radius explains which work is linked to a blocker, and its what-if view runs without editing Jira. Ghost links back to the evidence it found. Advisor summarizes the evidence in Jira. On a Rovo-enabled site, the separate Agent uses Forge actions to answer questions; authorized MCP clients have their own smaller toolset.
+- **Keep the decision with the team.** Evidence reads follow the viewer's Jira and Confluence permissions and the app's installed scopes. Writes are separate: review the proposed change, confirm it, and let Jira or Confluence enforce the user's permissions. Where the Agent checks the result afterward, it reports an update as verified only if the read-back matches. Courtroom can publish a verdict; the Agent can update an existing managed verdict page, not create one. External MCP needs admin exposure and client OAuth, and it includes one confirmation-gated story update alongside four read tools.
+
+**What it can't tell you:** Large scans or restricted sources can leave the picture incomplete, and missing Graph results don't erase visible Jira evidence. A historical match is a reason to investigate, not proof the problem has returned. Release Verdict doesn't read CI or QA results. If Rovo Chat is unavailable, the read-only Advisor still works.
+
+**Code:** [Forge manifest](release-verdict/manifest.yml) · [UI resolvers](release-verdict/src/resolvers/index.js) · [Rovo and MCP entry points](release-verdict/src/index.js).
 
 ## Setup and local checks
 
@@ -49,6 +77,18 @@ If Forge requires new permissions for an existing development install, use `forg
 - **Verified in development:** Shopping App v2.0 displayed live Jira data; Ghost finished **20/20** issues, Blast identified **one overdue blocker**, and the Rovo Agent's release list matched Jira on a Forge demo site. Counts reflect that sample release at test time.
 - **Partial results are explicit.** Large releases or whole-project scans can return incomplete results. Use the displayed scan count and source status, and narrow the selection rather than reading a partial count as a release verdict. Teamwork Graph enriches team and related work information where available; a missing team lookup does not make a Jira assignee disappear. The app does not ingest CI or QA results.
 - **Writes and optional MCP:** The read-only demo does not publish a Courtroom verdict or run external MCP. Courtroom provides a review step before publishing to Confluence. The manifest configures four read-only MCP tools and one confirmation-gated Jira write tool. External MCP requires admin exposure and client authorization; it isn't required for this walkthrough.
+
+## Built with
+
+- **Atlassian Forge and UI Kit** for the Jira project page and in-ticket view.
+- **Jira and Confluence REST APIs** for release work, incident evidence, and saved verdict pages.
+- **Rovo, MCP and Teamwork Graph** for optional chat actions, client tools, and extra team context.
+
+## Team and what's next
+
+Built for Codegeist 2026 **Software Teams** by the [Release Verdict contributors](https://github.com/MuhammadSahil13/codegeist-release-verdict/graphs/contributors).
+
+The next validation priorities are testing Courtroom publishing and external MCP on a clean install, and making whole-project scans more complete without hiding partial results.
 
 ## Repository map
 

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 624" width="920" height="624" role="img" aria-labelledby="title description">
+  <title id="title">How Release Verdict turns Atlassian records into release evidence</title>
+  <desc id="description">Three entry points, Jira UI, Rovo Chat, and optional MCP clients, call the integrated Forge app. Its Blast Radius, Ghost, Courtroom, and Advisor components use viewer-scoped Jira and Confluence data, with optional Teamwork Graph enrichment. Supported writes require confirmation and permission; a failed read-back is not verified.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4d5f7c"/>
+    </marker>
+    <style>
+      text { font-family: 'DejaVu Sans', Arial, sans-serif; fill: #172b4d; }
+      .title { font-size: 25px; font-weight: 700; }
+      .section { font-size: 13px; font-weight: 700; letter-spacing: 1px; fill: #455977; }
+      .label { font-size: 16px; font-weight: 700; }
+      .detail { font-size: 13px; fill: #344761; }
+      .edge { fill: none; stroke: #4d5f7c; stroke-width: 1.8; marker-end: url(#arrow); }
+      .both { marker-start: url(#arrow); }
+      .optional { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="918" height="622" rx="20" fill="#f6f8fc" stroke="#d5dfef"/>
+  <text x="32" y="42" class="title">From Jira evidence to a release decision</text>
+  <text x="32" y="65" class="detail">One integrated Forge app. Jira and Confluence remain the sources of record.</text>
+
+  <text x="32" y="100" class="section">01 · ENTRY POINTS</text>
+  <g fill="#ffffff" stroke="#c7d4e9">
+    <rect x="32" y="111" width="272" height="65" rx="10"/>
+    <rect x="324" y="111" width="272" height="65" rx="10"/>
+    <rect x="616" y="111" width="272" height="65" rx="10"/>
+  </g>
+  <text x="48" y="137" class="label">Jira project + issue UI</text>
+  <text x="48" y="158" class="detail">Dashboard and Past Risk Check</text>
+  <text x="340" y="137" class="label">Rovo Chat</text>
+  <text x="340" y="158" class="detail">Agent on a Rovo-enabled site</text>
+  <text x="632" y="137" class="label">External MCP client</text>
+  <text x="632" y="158" class="detail">Optional · admin exposure + OAuth</text>
+
+  <path d="M168 176 V216" class="edge"/>
+  <path d="M460 176 V216" class="edge"/>
+  <path d="M752 176 V216" class="edge optional"/>
+  <rect x="32" y="217" width="856" height="154" rx="13" fill="#eaf1fd" stroke="#a9bfed"/>
+  <text x="50" y="243" class="section">02 · INTEGRATED FORGE APP</text>
+  <text x="50" y="265" class="detail">Project, release or issue selection → scoped reads → linked evidence and source status</text>
+  <g fill="#ffffff" stroke="#c7d4e9">
+    <rect x="49" y="279" width="196" height="74" rx="8"/>
+    <rect x="258" y="279" width="196" height="74" rx="8"/>
+    <rect x="467" y="279" width="196" height="74" rx="8"/>
+    <rect x="676" y="279" width="196" height="74" rx="8"/>
+  </g>
+  <text x="61" y="305" class="label">Blast Radius</text>
+  <text x="61" y="327" class="detail">Dependencies, dates</text>
+  <text x="61" y="344" class="detail">and what-if slips</text>
+  <text x="270" y="305" class="label">Ghost</text>
+  <text x="270" y="327" class="detail">Historical matches</text>
+  <text x="270" y="344" class="detail">and source links</text>
+  <text x="479" y="305" class="label">Courtroom</text>
+  <text x="479" y="327" class="detail">Ship / delay evidence</text>
+  <text x="479" y="344" class="detail">and recorded verdicts</text>
+  <text x="688" y="305" class="label">Advisor</text>
+  <text x="688" y="327" class="detail">Read-only briefing</text>
+  <text x="688" y="344" class="detail">and Rovo entry point</text>
+
+  <path d="M274 374 V449" class="edge both"/>
+  <path d="M460 374 V449" class="edge both"/>
+  <path d="M752 374 V449" class="edge both optional"/>
+  <rect x="262" y="397" width="396" height="25" rx="5" fill="#f6f8fc"/>
+  <text x="460" y="414" text-anchor="middle" class="detail" font-weight="700">Reads follow the viewer’s permissions</text>
+  <text x="32" y="440" class="section">03 · EVIDENCE SOURCES</text>
+  <g fill="#ffffff" stroke="#c7d4e9">
+    <rect x="32" y="451" width="272" height="70" rx="10"/>
+    <rect x="324" y="451" width="272" height="70" rx="10"/>
+    <rect x="616" y="451" width="272" height="70" rx="10"/>
+  </g>
+  <text x="48" y="477" class="label">Jira REST</text>
+  <text x="48" y="498" class="detail">Versions, work items, dates and links</text>
+  <text x="340" y="477" class="label">Confluence REST</text>
+  <text x="340" y="498" class="detail">Incident evidence and verdict pages</text>
+  <text x="632" y="477" class="label">Teamwork Graph</text>
+  <text x="632" y="498" class="detail">Optional work and team context</text>
+
+  <rect x="32" y="547" width="856" height="52" rx="9" fill="#fff4d9" stroke="#e9cf8e"/>
+  <text x="49" y="570" class="label">Write boundary</text>
+  <text x="49" y="589" class="detail">Only on supported actions: review the change → confirm → check permission → write → read back when supported.</text>
+</svg>
