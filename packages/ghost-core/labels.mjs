@@ -155,3 +155,41 @@ export function ticketEvidence(findings = []) {
     count: seen.size,
   };
 }
+
+const ticketSeverityRank = { HIGH: 4, MEDIUM: 3, LOW: 2, UNKNOWN: 1 };
+const jiraKey = (entry) => {
+  const value = entry?.issueKey || entry?.key || String(entry?.url || '').match(/\/browse\/([A-Z][A-Z0-9_]*-\d+)/i)?.[1] || entry?.id;
+  return typeof value === 'string' && /^[A-Z][A-Z0-9_]*-\d+$/i.test(value) ? value.toUpperCase() : '';
+};
+
+export function pastRiskTicketRows(scans = [], currentIssueKeys = []) {
+  const selected = new Set(currentIssueKeys.map((key) => String(key).toUpperCase()));
+  const sortKey = (a, b) => String(a || '').localeCompare(String(b || ''), 'en', { numeric: true });
+  return scans.map((scan) => {
+    const releaseLinks = new Map();
+    const rememberCurrent = (entry) => {
+      const key = jiraKey(entry);
+      if (!key || key === String(scan.issueKey).toUpperCase()) return;
+      if (!releaseLinks.has(key)) releaseLinks.set(key, { ...entry, key });
+    };
+    for (const entry of scan.currentReleaseLinks || []) {
+      if (!selected.size || selected.has(jiraKey(entry))) rememberCurrent(entry);
+    }
+    const historicalSources = uniqueReleaseFindings([scan]).flatMap((finding) => {
+      for (const item of finding.teamworkGraph?.relatedJiraWorkItems || []) {
+        if (selected.has(jiraKey(item))) rememberCurrent(item);
+      }
+      if (finding.source === 'JIRA' && selected.has(jiraKey({ ...finding, issueKey: undefined }))) {
+        rememberCurrent({ ...finding, issueKey: undefined });
+        return [];
+      }
+      return [finding];
+    }).sort((a, b) => (ticketSeverityRank[b.severity] || 0) - (ticketSeverityRank[a.severity] || 0)
+      || sortKey(sourceIdentity(a), sourceIdentity(b)));
+    return {
+      ...scan, historicalSources, historicalSourceCount: historicalSources.length,
+      currentReleaseLinks: [...releaseLinks.values()].sort((a, b) => sortKey(a.key, b.key)),
+    };
+  }).sort((a, b) => (ticketSeverityRank[b.riskLevel] || 0) - (ticketSeverityRank[a.riskLevel] || 0)
+    || sortKey(a.issueKey, b.issueKey));
+}

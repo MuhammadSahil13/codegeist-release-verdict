@@ -92,7 +92,9 @@ test('Confluence finding contract preserves Jira and page sources', () => {
     }, {
       issueKey: 'KAN-7',
       findings: [
-        { id: 'KAN-1-duplicate', source: 'JIRA', title: 'KAN-1 incident' },
+        { id: 'KAN-1', source: 'JIRA', title: 'KAN-1 incident' },
+        { id: 'KAN-4', source: 'JIRA', title: 'Currently selected' },
+        { id: '987', source: 'CONFLUENCE', title: 'Rollback', severity: 'MEDIUM' },
         { id: '123', source: 'CONFLUENCE', title: 'Rollback', severity: 'HIGH' },
       ],
     }],
@@ -100,9 +102,11 @@ test('Confluence finding contract preserves Jira and page sources', () => {
 
   assert.equal(history.jiraFindings.length, 1);
   assert.equal(history.jiraFindings[0].issueKey, 'KAN-4');
-  assert.equal(history.confluenceFindings.length, 1);
-  assert.equal(history.confluenceFindings[0].issueKey, 'KAN-7');
-  assert.equal(history.confluenceFindings[0].source, 'CONFLUENCE');
+  assert.equal(history.confluenceFindings.length, 2);
+  const shared = history.confluenceFindings.find(({ id }) => id === '123');
+  assert.deepEqual(shared.matchedIssueKeys, ['KAN-4', 'KAN-7']);
+  assert.equal(shared.severity, 'HIGH');
+  assert.ok(history.confluenceFindings.some(({ id }) => id === '987'));
   assert.equal(history.confluenceStatus, 'ok');
 });
 
@@ -193,6 +197,13 @@ test('new verdict record uses one live snapshot for decision, counts, rationale 
   assert.match(record.issues.find((issue) => issue.key === 'PLAT-33511').scope, /Excluded from selected release list/);
   assert.doesNotThrow(() => assertReviewedVerdictSnapshot(record, record));
 
+  const changedEvidence = { ...snapshot, history: { ...snapshot.history, jiraFindings: [
+    { ...snapshot.history.jiraFindings[0], snippet: 'New details despite unchanged counts' },
+  ] } };
+  assert.throws(() => assertReviewedVerdictSnapshot(record, buildVerdictSnapshotRecord(changedEvidence, {
+    spaceKey: 'SD', targetDate: 'Delay to Monday', rationale: 'Waiting for owners to confirm.',
+  })), /changed/);
+
   const changedSnapshot = {
     ...snapshot,
     blast: { ...snapshot.blast, findings: { ...snapshot.blast.findings, activeBlockers: snapshot.blast.findings.activeBlockers.slice(0, 1) } },
@@ -245,4 +256,15 @@ test('Confluence update fixture checks draft, next version, conflict, and actual
   assert.deepEqual(await persistReviewedVerdict(fixture), { verified: true, version: 4 });
   assert.deepEqual(await persistReviewedVerdict({ ...fixture, readPage: async () => ({ ok: false }) }), { verified: false, version: 4 });
   assert.equal(writes, 2);
+});
+
+test('Courtroom only prefers a matching accessible project space or the sole shared space', async () => {
+  const { preferredCourtroomSpaceKey, verdictPageTitle } = await import('../src/courtroom/logic.mjs');
+  const spaces = [{ key: '~personal', type: 'personal' }, { key: 'SD', type: 'global' }, { key: 'PLAT', type: 'global' }];
+  assert.equal(preferredCourtroomSpaceKey(spaces, 'plat'), 'PLAT');
+  assert.equal(preferredCourtroomSpaceKey(spaces, 'KAN'), '');
+  assert.equal(preferredCourtroomSpaceKey(spaces.slice(0, 2), 'KAN'), 'SD');
+  assert.equal(preferredCourtroomSpaceKey(spaces.slice(0, 1), 'KAN'), '');
+  assert.equal(verdictPageTitle('PLAT', 'Shopping App v2.0', '2026-12-21T05:18:02.035Z'),
+    'Release Verdict - PLAT - Shopping App v2.0 - 2026-12-21 05:18:02.035 UTC');
 });

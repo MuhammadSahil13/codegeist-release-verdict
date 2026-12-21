@@ -145,7 +145,9 @@ const App = () => {
         : riskLevel === 'LOW'
           ? { label: 'GO AHEAD', appearance: 'success' }
           : { label: 'CHECK SOURCES', appearance: 'default' };
-  const { groups: findings, count: matchCount } = ticketEvidence(resultFindings);
+  const { groups: findings } = ticketEvidence(resultFindings);
+  const currentLinkKeys = new Set((data.currentReleaseLinks || []).map((item) => item.key));
+  const matchCount = findings.reduce((count, finding) => count + 1 + finding.evidenceCopies.length, 0);
   const reviewMitigation = (acknowledged, ignored) => setMitigationPreview({ acknowledged, ignored, note: mitigationNote });
   const missingSources = [
     jiraStatus !== 'ok' ? 'Jira' : null,
@@ -198,6 +200,15 @@ const App = () => {
         ) : null}
       </SectionMessage>
 
+      {data.currentReleaseLinks?.length ? (
+        <Stack space="space.075">
+          <Heading size="xsmall">Current linked Jira work (not historical evidence)</Heading>
+          {[...new Map(data.currentReleaseLinks.map((item) => [item.key, item])).values()].map((item) => (
+            <Link key={item.key} href={item.url} openNewTab>{item.key}: {item.title} · {item.relation}</Link>
+          ))}
+        </Stack>
+      ) : null}
+
       {/* Historical Findings List */}
       {findings.length > 0 ? (
         <Stack space="space.100">
@@ -236,7 +247,7 @@ const App = () => {
                 {item.teamworkGraph?.contributors?.length ? (
                   <Text>Contact / Contributors: {item.teamworkGraph.contributors.join(', ')}</Text>
                 ) : null}
-                {item.teamworkGraph?.relatedJiraWorkItems?.map((workItem) => (
+                {item.teamworkGraph?.relatedJiraWorkItems?.filter((workItem) => !currentLinkKeys.has(workItem.key)).map((workItem) => (
                   workItem.url
                     ? (
                       <Link key={`${item.id}-${workItem.key}`} href={workItem.url} openNewTab>

@@ -224,7 +224,7 @@ async function releaseEvidence(payload, context) {
   const history = historicalFindingsForCourtroom({
     ...sample, requestedCount: keys.length,
     status: full ? sample.status : 'partial',
-  });
+  }, keys);
   const cases = buildCourtroomCases({ graph, blast, history });
   const partial = graphWarnings(data);
   if (!full) partial.push('Ghost history checked ' + coverage.scannedCount + ' of ' + coverage.requestedCount

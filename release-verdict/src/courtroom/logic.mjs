@@ -1,3 +1,4 @@
+import { pastRiskTicketRows, sourceIdentity, uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 import { countLabel } from '../text.mjs';
 import { buildScheduleCompressionPlan, rankStoriesByImpact } from '../blast-radius/graph.mjs';
 import { blastImpactSummary } from '../dashboard/presentation.mjs';
@@ -40,8 +41,17 @@ export function normalizeVerdictTarget(value, verdict) {
   throw new Error('For a Delay decision, enter “Delay to Monday” or an ISO date such as 2026-12-22.');
 }
 
-function historicalEvidenceIdentity(finding) {
-  return `${finding.source || 'UNKNOWN'}:${finding.id || finding.url || finding.title || ''}:${finding.severity || ''}`;
+export function preferredCourtroomSpaceKey(spaces, projectKey) {
+  const shared = (Array.isArray(spaces) ? spaces : []).filter(({ key, type }) =>
+    validSpaceKey(key) && type !== 'personal' && !key.startsWith('~'));
+  const exact = shared.filter(({ key }) => key.toUpperCase() === String(projectKey || '').toUpperCase());
+  if (exact.length === 1) return exact[0].key;
+  return shared.length === 1 ? shared[0].key : '';
+}
+
+export function verdictPageTitle(projectKey, releaseName, savedAt) {
+  const [date, clock] = savedAt.split('T');
+  return `Release Verdict - ${projectKey} - ${releaseName} - ${date} ${clock.replace('Z', '')} UTC`;
 }
 
 /**
@@ -108,6 +118,7 @@ function recordFingerprintInput(record) {
     recommendation: record.recommendation,
     issues: record.issues.map(({ key, summary, scope, linkable }) => ({ key, summary, scope, linkable })),
     evidence: record.evidence,
+    caseDetails: record.caseDetails,
   };
 }
 
@@ -142,9 +153,7 @@ export function buildVerdictSnapshotRecord(snapshot, input = {}) {
   const evidence = [
     ...(snapshot.history?.jiraFindings || []),
     ...(snapshot.history?.confluenceFindings || []),
-  ].filter((finding) => finding.severity === 'HIGH')
-    .map(historicalEvidenceIdentity)
-    .sort();
+  ].map(({ id, title, snippet, url, severity, source, matchedIssueKeys }) => ({ id, title, snippet, url, severity, source, matchedIssueKeys }));
   const record = {
     contract: 'ReleaseVerdictSnapshot/v1',
     projectKey: cases.projectKey,
@@ -165,6 +174,7 @@ export function buildVerdictSnapshotRecord(snapshot, input = {}) {
     recommendation: cases.actionPlan.oneLineRecommendation,
     issues: verdictSnapshotIssues(snapshot, cases),
     evidence,
+    caseDetails: { ship: cases.shipCase, hold: cases.dontShipCase, caveats: cases.caveats || [] },
   };
   return { ...record, fingerprint: JSON.stringify(recordFingerprintInput(record)) };
 }
@@ -389,19 +399,27 @@ export function normalizeVersionId(value) {
   return versionId;
 }
 
-export function historicalFindingsForCourtroom(contract) {
+export function historicalFindingsForCourtroom(contract, currentIssueKeys = []) {
   const scans = Array.isArray(contract?.scans) ? contract.scans : [];
-  const findingsBySource = new Map();
-  scans.forEach((scan) => {
-    (scan.findings || []).forEach((finding) => {
-      const sourceId = `${finding.source}:${finding.title || finding.id}`;
-      const existing = findingsBySource.get(sourceId);
-      if (!existing || finding.severity === 'HIGH' && existing.severity !== 'HIGH') {
-        findingsBySource.set(sourceId, { ...finding, issueKey: scan.issueKey });
-      }
-    });
+  const selected = [...new Set([
+    ...currentIssueKeys,
+    ...scans.map(({ issueKey }) => issueKey),
+    ...(Array.isArray(contract?.errors) ? contract.errors.map(({ issueKey }) => issueKey) : []),
+  ].filter(Boolean))];
+  const rows = pastRiskTicketRows(scans, selected);
+  const matches = new Map();
+  const sources = rows.map(({ issueKey, historicalSources }) => {
+    for (const finding of historicalSources) {
+      const identity = sourceIdentity(finding);
+      const keys = matches.get(identity) || new Set();
+      if (issueKey) keys.add(String(issueKey).toUpperCase());
+      matches.set(identity, keys);
+    }
+    return { issueKey, findings: historicalSources };
   });
-  const findings = [...findingsBySource.values()];
+  const findings = uniqueReleaseFindings(sources).map((finding) => ({
+    ...finding, matchedIssueKeys: [...matches.get(sourceIdentity(finding))].sort(),
+  }));
   const sourceErrors = scans.flatMap((scan) => [
     ...(scan.jiraStatus !== 'ok' ? [`${scan.issueKey} Jira history: ${scan.jiraStatus}`] : []),
     ...(scan.confluenceStatus !== 'ok' ? [`${scan.issueKey} Confluence history: ${scan.confluenceStatus}`] : []),

@@ -5,6 +5,7 @@ import {
   unavailableHistoricalRiskContract,
 } from '../contracts/historical-risk.mjs';
 import { historicalRiskBatchSize } from './history.mjs';
+import { isScopedVerdictTitle } from './presentation.mjs';
 
 const isIssueKey = (value) => typeof value === 'string'
   && /^[A-Z][A-Z0-9_]*-[1-9]\d*$/i.test(value);
@@ -127,11 +128,7 @@ export async function getSavedReleaseVerdict({ projectKey, fixVersion, siteUrl =
 
     const data = await response.json();
     const pages = (data.results || [])
-      .filter((item) => {
-        const prefix = ('Release Verdict - ' + projectKey.toUpperCase() + ' - ' + (fixVersion || 'All project issues') + ' - ').toLowerCase();
-        const title = String(item.title || item.content?.title || '').toLowerCase();
-        return title.startsWith(prefix) && /^\d{4}-\d{2}-\d{2}t/.test(title.slice(prefix.length));
-      })
+      .filter((item) => isScopedVerdictTitle(item.title || item.content?.title, projectKey, fixVersion))
       .sort((left, right) =>
         String(right.lastModified || '').localeCompare(String(left.lastModified || '')));
     const latest = pages[0];

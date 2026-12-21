@@ -1,3 +1,4 @@
+import { blastScopeCounts } from "../blast-radius/presentation.mjs";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box, Button, ButtonGroup, Heading, Inline, Label, Link, Lozenge, SectionMessage,
@@ -159,7 +160,7 @@ function BlastRadius() {
             {error ? <SectionMessage title="Could not load Blast Radius" appearance="error"><Text>{error}</Text></SectionMessage> : null}
             {data && shown ? (
               <Stack space="space.200">
-                <Text>Computed {new Date(data.computedAt).toLocaleString()} Â· {data.nodes.length} visible issues loaded ({data.releaseCount} in selection)</Text>
+                <Text>Computed {new Date(data.computedAt).toLocaleString()} Â· {blastScopeCounts(data).selected} selected issues loaded; {blastScopeCounts(data).linkedContext} linked context issues loaded</Text>
                 {data.partial || data.limited ? <SectionMessage appearance="warning" title="Partial graph">
                   <Text>{data.limited ? 'The linked-issue limit was reached. Narrow the selection to see more of its dependency chain.' : 'A linked issue request failed. Refresh before using this for a release decision.'}</Text>
                 </SectionMessage> : null}

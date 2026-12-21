@@ -30,12 +30,15 @@ import {
   reusableHistoryRecords,
   scanHistoricalIssuesInBatches,
 } from '../dashboard/history.mjs';
-import { historicalFindingsForCourtroom, buildCourtroomCases } from '../courtroom/logic.mjs';
+import { historicalFindingsForCourtroom, buildCourtroomCases, preferredCourtroomSpaceKey } from '../courtroom/logic.mjs';
 import { courtroomRiskBadge } from '../dashboard/risk.mjs';
 import {
   blastCountLabels,
   blastImpactSummary,
   blastStoryRisk,
+  cleanEvidenceSnippet,
+  releaseStoryRows,
+  scopedIssueText,
   dashboardVersionSelection,
   verdictDecisionLabel,
   verifiedVerdictState,
@@ -52,7 +55,7 @@ import { countLabel } from '../text.mjs';
 import { BlastRadiusPanel } from './blast-radius';
 import { EvidenceNotice } from './evidence';
 import { AdvisorPanel } from './advisor';
-import { groupConfluenceEvidence, sourceIdentity, uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
+import { evidenceSpaceLabel, groupConfluenceEvidence, pastRiskTicketRows, sourceIdentity } from '../dashboard/evidence-identity.mjs';
 
 const panelStyle = xcss({
   backgroundColor: 'elevation.surface',
@@ -254,25 +257,24 @@ const isDuplicateTitleSnippet = (title, snippet) => {
   return !sn || sn === t || t.endsWith(sn);
 };
 
-function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
+function HistoricalRiskPanel({ contract, loading, siteUrl, evidence, releaseIssueKeys }) {
   const [localStatus, setLocalStatus] = useState({});
   const [mitigationPreview, setMitigationPreview] = useState(null);
   const [savingKey, setSavingKey] = useState('');
   const [mitigationError, setMitigationError] = useState('');
 
-  const handleMitigateFromDashboard = async (issueKey, acknowledged, ignored) => {
+  const handleMitigateFromDashboard = async (issueKey, acknowledged, ignored, note) => {
     setSavingKey(issueKey);
     setMitigationError('');
     try {
       const res = await invoke('saveMitigation', {
         issueKey, acknowledged, ignored, confirmed: true,
-        note: acknowledged ? 'Marked addressed from Release Verdict dashboard'
-          : ignored ? 'Ignored from Release Verdict dashboard' : '',
+        note: note.trim(),
       });
-      if (res?.error) throw new Error(res.error);
+      if (res?.error || !res?.mitigation) throw new Error('No mitigation confirmation.');
       setLocalStatus((prev) => ({
         ...prev,
-        [issueKey]: acknowledged ? 'ADDRESSED' : ignored ? 'IGNORED' : '',
+        [issueKey]: res.mitigation,
       }));
     } catch (err) {
       setMitigationError(`Could not update ${issueKey}. Try again.`);
@@ -298,10 +300,10 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
     return <Text>No Jira issues are in the selected release.</Text>;
   }
 
-  const flaggedScans = (contract.scans || []).filter((scan) => scan.findingsCount > 0 || scan.riskLevel === 'HIGH' || scan.riskLevel === 'MEDIUM');
-  const cleanCount = (contract.scans || []).length - flaggedScans.length;
-  const sourceOwners = new Map(uniqueReleaseFindings(flaggedScans)
-    .map((finding) => [sourceIdentity(finding), finding.issueKey]));
+  const allScans = contract.scans || [];
+  const rows = pastRiskTicketRows(allScans, releaseIssueKeys || allScans.map((scan) => scan.issueKey));
+  const flaggedScans = rows.filter((scan) => scan.historicalSourceCount > 0 || scan.riskLevel !== 'LOW');
+  const cleanCount = rows.length - flaggedScans.length;
 
   return (
     <Stack space="space.150">
@@ -318,23 +320,25 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
         <SectionMessage appearance="warning" title="Confirm past-risk status change">
           <Text>{mitigationPreview.issueKey}: {mitigationPreview.before} → {mitigationPreview.after}.</Text>
           <Text>No Jira status, due date, or release will change.</Text>
+          <Label labelFor="past-risk-note">Mitigation note (optional)</Label>
+          <Textfield id="past-risk-note" value={mitigationPreview.note}
+            onChange={(event) => setMitigationPreview((previous) => ({ ...previous, note: event.target.value }))} />
           <Inline space="space.100">
             <Button onClick={() => setMitigationPreview(null)}>Cancel</Button>
             <Button appearance="primary" onClick={() => {
-              const { issueKey, acknowledged, ignored } = mitigationPreview;
+              const { issueKey, acknowledged, ignored, note } = mitigationPreview;
               setMitigationPreview(null);
-              handleMitigateFromDashboard(issueKey, acknowledged, ignored);
+              handleMitigateFromDashboard(issueKey, acknowledged, ignored, note);
             }}>Confirm risk status</Button>
           </Inline>
         </SectionMessage>
       ) : null}
       {flaggedScans.length ? flaggedScans.map((scan) => {
-        const override = localStatus[scan.issueKey];
-        const isAddressed = override === 'ADDRESSED' || (!override && Boolean(scan.mitigation?.acknowledged));
-        const isIgnored = override === 'IGNORED' || (!override && Boolean(scan.mitigation?.ignored));
+        const mitigation = localStatus[scan.issueKey] || scan.mitigation;
+        const isAddressed = Boolean(mitigation?.acknowledged);
+        const isIgnored = Boolean(mitigation?.ignored) && !isAddressed;
         const before = isAddressed ? 'Addressed' : isIgnored ? 'Ignored' : 'Open';
-        const visibleFindings = uniqueReleaseFindings([scan])
-          .filter((finding) => sourceOwners.get(sourceIdentity(finding)) === scan.issueKey);
+        const visibleFindings = scan.historicalSources;
         return (
           <Box key={scan.issueKey} xcss={panelStyle}>
             <Stack space="space.100">
@@ -349,13 +353,13 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
                 </Inline>
                 <Inline space="space.075">
                   <Button
-                    appearance={isAddressed ? 'subtle' : 'primary'}
+                    appearance={isAddressed || isIgnored ? 'subtle' : 'primary'}
                     spacing="compact"
                     isDisabled={savingKey === scan.issueKey}
                     onClick={() => setMitigationPreview({ issueKey: scan.issueKey, before,
-                      after: isAddressed ? 'Open' : 'Addressed', acknowledged: !isAddressed, ignored: false })}
+                      after: isAddressed || isIgnored ? 'Open' : 'Addressed', acknowledged: !isAddressed && !isIgnored, ignored: false, note: mitigation?.note || '' })}
                   >
-                    {isAddressed ? 'Re-open' : 'Mark Addressed'}
+                    {isAddressed || isIgnored ? 'Re-open' : 'Mark Addressed'}
                   </Button>
                   {!isAddressed && !isIgnored ? (
                     <Button
@@ -363,18 +367,27 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
                       spacing="compact"
                       isDisabled={savingKey === scan.issueKey}
                       onClick={() => setMitigationPreview({ issueKey: scan.issueKey, before,
-                        after: 'Ignored', acknowledged: false, ignored: true })}
+                        after: 'Ignored', acknowledged: false, ignored: true, note: mitigation?.note || '' })}
                     >
                       Ignore
                     </Button>
                   ) : null}
                 </Inline>
               </Inline>
-              {!visibleFindings.length && scan.findings?.length
-                ? <Text>Matching sources are listed under another affected ticket above or below.</Text>
-                : null}
+              <Text>{scan.historicalSourceCount} historical {scan.historicalSourceCount === 1 ? 'source' : 'sources'}</Text>
+              {mitigation?.note ? <Text>Mitigation note: {mitigation.note}</Text> : null}
+              {scan.currentReleaseLinks.length ? (
+                <Stack space="space.050">
+                  <Text>Current-release links (not historical evidence)</Text>
+                  {scan.currentReleaseLinks.map((item) => (
+                    <Link key={item.key} href={item.url || siteUrl + '/browse/' + encodeURIComponent(item.key)} openNewTab>
+                      {item.key}: {item.title || item.summary || item.key}{item.relation ? ' · ' + item.relation : ''}
+                    </Link>
+                  ))}
+                </Stack>
+              ) : null}
               {visibleFindings.map((finding) => (
-                <Stack key={`${scan.issueKey}-${finding.id}`} space="space.050">
+                <Stack key={`${scan.issueKey}-${sourceIdentity(finding)}`} space="space.050">
                   <Inline space="space.100" alignBlock="center" shouldWrap>
                     {finding.url
                       ? <Link href={finding.url} openNewTab>{finding.title}</Link>
@@ -382,6 +395,7 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
                     <Lozenge appearance={finding.source === 'CONFLUENCE' ? 'inprogress' : 'default'}>
                       {finding.source === 'CONFLUENCE' ? 'Confluence' : finding.source === 'VERDICT' ? 'Prior Verdict' : 'Past Jira Story'}
                     </Lozenge>
+                    <Lozenge appearance={riskAppearance(finding.severity)}>{finding.severity}</Lozenge>
                   </Inline>
                   <Text color="color.text.subtle">
                     {finding.source === 'CONFLUENCE' || finding.source === 'VERDICT'
@@ -453,6 +467,8 @@ function CourtroomPanel({
     let active = true;
     setLoading(true);
     setError('');
+    setSpaces([]);
+    setSpaceKey('');
     invoke('listCourtroomSpaces').then((availableSpaces) => {
       if (!active) return;
       if (availableSpaces?.error) {
@@ -460,7 +476,7 @@ function CourtroomPanel({
         setSpaces([]);
       } else {
         setSpaces(availableSpaces);
-        setSpaceKey((current) => current || defaultSpaceKey(availableSpaces));
+        setSpaceKey(preferredCourtroomSpaceKey(availableSpaces, projectKey));
       }
     }).catch((loadError) => {
       if (active) setError('Could not load Courtroom data. Try again.');
@@ -468,9 +484,9 @@ function CourtroomPanel({
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, []);
+  }, [projectKey]);
 
-  const history = historicalFindingsForCourtroom(historicalRisk);
+  const history = historicalFindingsForCourtroom(historicalRisk, graph?.nodes?.filter((issue) => issue.inRelease).map(({ key }) => key));
   const snapshot = graph && blast
     ? {
       graph,
@@ -511,13 +527,15 @@ function CourtroomPanel({
         title: 'Review live Confluence verdict',
         args: { preview },
         rows: [
+          `Confluence destination: ${preview.spaceKey}`,
           `Courtroom recommendation: ${preview.decision.recommendedLabel}`,
           `Decision: ${preview.decision.label}${preview.decision.overridesRecommendation ? ' (reviewed override)' : ''}`,
           `Target date or conditions: ${preview.targetDate}`,
           `Rationale: ${preview.rationale}`,
           `Snapshot: ${preview.counts.doneCount}/${preview.counts.releaseCount} Done; ${preview.counts.blockerCount} active blockers; ${preview.counts.highRiskCount} high-risk historical matches.`,
           `Dependency impact: ${preview.impactSummary}`,
-          ...preview.issues.map((issue) => `${issue.key}: ${issue.scope}`),
+          ...preview.issues.filter((issue) => issue.linkable).map((issue) => `${issue.key}: ${issue.scope}`),
+          `Excluded blocker keys: ${preview.issues.filter((issue) => !issue.linkable).map(({ key }) => key).join(', ') || 'None'}`,
         ],
         boundary: 'Creates one new Confluence page from this exact live snapshot. Existing pages and Jira work items stay unchanged.',
       });
@@ -604,10 +622,15 @@ function CourtroomPanel({
   };
 
   const dontShipCase = snapshot?.cases?.dontShipCase || [];
-  const historicalFindings = uniqueReleaseFindings([{ findings: [
-    ...(snapshot?.history?.jiraFindings || []),
-    ...(snapshot?.history?.confluenceFindings || []),
-  ] }]);
+  const historicalFindings = [...history.jiraFindings, ...history.confluenceFindings];
+  const historicalGroups = groupConfluenceEvidence(historicalFindings);
+  const savedCounts = verdict?.snapshot;
+  const liveCounts = snapshot ? {
+    doneCount: snapshot.cases.doneCount, releaseCount: snapshot.cases.releaseCount,
+    blockerCount: snapshot.cases.blockers.length, highRiskCount: snapshot.cases.highRiskCount,
+  } : null;
+  const snapshotMismatch = savedCounts && liveCounts
+    && Object.keys(liveCounts).some((key) => savedCounts[key] !== liveCounts[key]);
 
   return (
     <Stack space="space.150">
@@ -637,6 +660,13 @@ function CourtroomPanel({
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
+      {snapshotMismatch ? (
+        <SectionMessage appearance="warning" title="Saved verdict differs from live Courtroom evidence">
+          <Text>Saved: {savedCounts.doneCount}/{savedCounts.releaseCount} Done; {savedCounts.blockerCount} active blockers; {savedCounts.highRiskCount} high-risk historical matches.</Text>
+          <Text>Live: {liveCounts.doneCount}/{liveCounts.releaseCount} Done; {liveCounts.blockerCount} active blockers; {liveCounts.highRiskCount} high-risk historical matches.</Text>
+          <Text>The saved verdict remains unchanged. Review the live evidence before deciding whether to publish again.</Text>
+        </SectionMessage>
+      ) : null}
       {snapshot ? (
         <>
           {/* 1. One-Line Recommendation */}
@@ -654,7 +684,7 @@ function CourtroomPanel({
                     rows: actionPlan.deferKeys.map((key) => key + ': In ' + snapshot.cases.fixVersion + ' → Removed from this release'),
                     boundary: 'This removes release membership only. No ticket is deleted or closed.',
                   })}>
-                    {actionBusy ? 'Updating Jira...' : `Move ${actionPlan.deferKeys.join(', ')} to Next Release`}
+                    {actionBusy ? 'Updating Jira...' : 'Review tickets to remove from release'}
                   </Button>
                 ) : null}
                 {actionPlan.compressionPlan?.proposedUpdates?.some((item) => item.currentDueDate !== item.proposedDueDate) ? (
@@ -682,10 +712,16 @@ function CourtroomPanel({
           {/* 2. Why This Release Is At Risk */}
           <Box xcss={panelStyle}>
             <Stack space="space.100">
-              <Heading size="small">Why this release is at risk</Heading>
+              <Heading size="small">Ship: evidence in favor</Heading>
+              {snapshot.cases.shipCase.length
+                ? snapshot.cases.shipCase.map((item, index) => <Text key={'ship-' + index}>{item}</Text>)
+                : <Text>No positive release evidence is available yet.</Text>}
+              <Heading size="small">Don't Ship: blocking evidence</Heading>
               {dontShipCase.length
                 ? dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)
-                : <Text>No blocking issues or high-risk past warnings detected.</Text>}
+                : <Text>No blockers were found in the evidence that was available.</Text>}
+              <Text>{blastImpactSummary(blast.findings)}</Text>
+              {snapshot.cases.caveats.map((item, index) => <Text key={'limit-' + index}>{item}</Text>)}
               {verdict?.status === 'saved' && verdict.url
                 ? <Link href={verdict.url} openNewTab>Latest saved verdict: {verdict.title}</Link>
                 : null}
@@ -791,12 +827,18 @@ function CourtroomPanel({
           {historicalFindings.length > 0 || historyLoading || evidence?.state === 'partial' ? (
             <Box xcss={panelStyle}>
               <Stack space="space.100">
-                <Heading size="small">Historical risks found</Heading>
-                {historicalFindings.length ? historicalFindings.map((finding) => (
-                  <Inline key={`${finding.source}-${finding.id}`} space="space.100" shouldWrap>
+                <Heading size="small">Historical risks found ({historicalFindings.length} evidence sources)</Heading>
+                {historicalGroups.length ? historicalGroups.map((finding) => (
+                  <Inline key={finding.evidenceGroup} space="space.100" shouldWrap>
                     {finding.url
                       ? <Link href={finding.url} openNewTab>{finding.title}</Link>
                       : <Text>{finding.title}</Text>}
+                    {finding.evidenceCopies.filter((copy) => copy.url).map((copy) => (
+                      <Link key={sourceIdentity(copy)} href={copy.url} openNewTab>{evidenceSpaceLabel(copy)}</Link>
+                    ))}
+                    {[finding, ...finding.evidenceCopies].some(({ matchedIssueKeys }) => matchedIssueKeys?.length) ? (
+                      <Text>Matches: {[...new Set([finding, ...finding.evidenceCopies].flatMap(({ matchedIssueKeys }) => matchedIssueKeys || []))].join(', ')}</Text>
+                    ) : null}
                     <Lozenge appearance={riskAppearance(finding.severity)}>{finding.severity}</Lozenge>
                     {!isDuplicateTitleSnippet(finding.title, finding.snippet) ? (
                       <Tooltip content={finding.fullSnippet || finding.snippet}>
@@ -822,7 +864,7 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount,
   spaceKey, setSpaceKey, onDeclined, onSeeded }) {
   const [spaces, setSpaces] = useState([]);
   const [loadingSpaces, setLoadingSpaces] = useState(true);
-  const [createFreshSpace, setCreateFreshSpace] = useState(true);
+  const [createFreshSpace, setCreateFreshSpace] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [seedPreview, setSeedPreview] = useState(null);
   const [loadingSeedPreview, setLoadingSeedPreview] = useState(false);
@@ -961,6 +1003,13 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount,
           </Inline>
         </SectionMessage>
       ) : null}
+      <SectionMessage appearance="information" title="Configured MCP tools">
+        <Text>
+          Rovo MCP configures check-release-readiness, get-historical-risks, get-priority-sprint-stories,
+          and match-active-story (read-only), plus start-or-update-story (writes to Jira).
+          Live external access requires separate Atlassian authorization; this list does not verify a connection.
+        </Text>
+      </SectionMessage>
       {graph?.computedAt ? (
         <Text>
           Live Jira snapshot: {new Date(graph.computedAt).toLocaleString()}.
@@ -976,6 +1025,8 @@ function Dashboard() {
   const [projectKey, setProjectKey] = useState('');
   const [versions, setVersions] = useState([]);
   const [versionId, setVersionId] = useState('');
+  const [scopeResolved, setScopeResolved] = useState(false);
+  const [teamLookup, setTeamLookup] = useState(null);
   const [graph, setGraph] = useState(null);
   const [historicalRisk, setHistoricalRisk] = useState(null);
   const [verdict, setVerdict] = useState({ status: 'no-release', title: '', url: '' });
@@ -983,7 +1034,11 @@ function Dashboard() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [verdictLoading, setVerdictLoading] = useState(false);
   const [error, setError] = useState('');
-  const [activePanel, setActivePanel] = useState('');
+  const [activePanel, setActivePanelValue] = useState('');
+  const setActivePanel = (panel) => {
+    if (panel !== activePanel) setOperatorOutcome(null);
+    setActivePanelValue(panel);
+  };
   const [advisorPinned, setAdvisorPinned] = useState(false);
   const [demoSpaceKey, setDemoSpaceKey] = useState('');
   const [operatorRun, setOperatorRun] = useState(null);
@@ -995,6 +1050,8 @@ function Dashboard() {
     const requestId = ++requestSequence.current;
     setProjectKey(key);
     setLoading(true);
+    setTeamLookup(null);
+    if (selectedVersionId == null) setScopeResolved(false);
     setError('');
     setGraph(null);
     setHistoricalRisk(null);
@@ -1006,6 +1063,9 @@ function Dashboard() {
       const availableVersions = await invoke('listBlastRadiusVersions', { projectKey: key });
       if (requestId !== requestSequence.current) return;
       const selectedId = dashboardVersionSelection(availableVersions, selectedVersionId);
+      setVersions(availableVersions);
+      setVersionId(selectedId);
+      setScopeResolved(true);
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const currentGraph = await invoke('loadBlastRadius', {
         projectKey: key,
@@ -1015,8 +1075,6 @@ function Dashboard() {
       if (requestId !== requestSequence.current) return;
       if (currentGraph?.error) throw new Error(currentGraph.error);
 
-      setVersions(availableVersions);
-      setVersionId(selectedId);
       setGraph(currentGraph);
       setLoading(false);
 
@@ -1060,6 +1118,7 @@ function Dashboard() {
 
       const historyRecords = await scanHistoricalIssuesInBatches(orderedKeys, {
         cache: selectionCache,
+        maxDurationMs: orderedKeys.length < issueKeys.length ? 45000 : null,
         scanIssue: async (issueKey) => {
           const response = await invoke('getReleaseHistoricalRisk', {
             issueKeys: [issueKey],
@@ -1125,14 +1184,20 @@ function Dashboard() {
 
   const blast = useMemo(() => graph ? computeBlastRadius(graph) : null, [graph]);
   const releaseIssues = graph?.nodes.filter((issue) => issue.inRelease) || [];
-  const releaseCount = graph?.releaseCount || 0;
+  const releaseCount = releaseIssues.length;
+  const releaseIssueKeys = releaseIssues.map(({ key }) => key);
   const doneCount = releaseIssues.filter((issue) => issue.done).length;
-  const selectedVersion = versions.find((version) => version.id === versionId)?.name
-    || 'All project issues';
+  const selectedVersion = scopeResolved
+    ? versions.find((version) => version.id === versionId)?.name || 'All project issues'
+    : 'Loading release scope';
   const refreshedAt = formatRefreshTime(graph?.computedAt);
   const siteUrl = graph?.siteUrl || '';
 
-  const ghostFindings = uniqueReleaseFindings(historicalRisk?.scans);
+  const liveHistory = historicalFindingsForCourtroom(historicalRisk, releaseIssueKeys);
+  const ghostFindings = [...liveHistory.jiraFindings, ...liveHistory.confluenceFindings];
+  const quickCases = graph && blast ? buildCourtroomCases({ graph, blast, history: liveHistory }) : null;
+  const storyRows = releaseStoryRows(graph?.nodes, blast?.findings.activeBlockers);
+  const historyScanLimit = graph && dashboardHistoricalIssueKeys(releaseIssueKeys, graph).length;
   const feedItems = [
     ...(blast?.findings.activeBlockers || []).map((blocker) => ({
       id: `blocker-${blocker.key}`,
@@ -1140,18 +1205,21 @@ function Dashboard() {
       priority: 3,
       title: `Overdue blocker: ${blocker.key}`,
       detail: `${blocker.summary} is ${blocker.daysLate} day(s) late and blocks ${blocker.blocks.join(', ')}.`,
+      outsideSelection: !releaseIssueKeys.includes(blocker.key),
       issueKey: blocker.key,
     })),
-    ...groupConfluenceEvidence(ghostFindings.filter((finding) =>
+    ...ghostFindings.filter((finding) =>
       (finding.severity === 'HIGH' || finding.severity === 'MEDIUM')
-        && !(verdict.status === 'saved' && verdict.url
-          && sourceIdentity(finding) === sourceIdentity({ source: 'VERDICT', url: verdict.url }))))
+      && !(verdict.status === 'saved' && verdict.url
+        && sourceIdentity(finding) === sourceIdentity({ source: 'VERDICT', url: verdict.url })))
       .map((finding) => ({
-        id: `ghost-${finding.evidenceGroup}`,
+        id: 'ghost-' + sourceIdentity(finding),
         module: 'ghost',
         priority: finding.severity === 'HIGH' ? 3 : 2,
-        title: `Historical ${finding.severity.toLowerCase()} risk: ${finding.title}`,
-        detail: `${finding.issueKey}: ${finding.snippet}${finding.evidenceCopies.length ? ` (${finding.evidenceCopies.length + 1} source pages with this title)` : ''}`,
+        title: 'Historical ' + finding.severity.toLowerCase() + ' risk: ' + cleanEvidenceSnippet(finding.title),
+        detail: 'Matched during the past-risk scan for '
+          + (finding.matchedIssueKeys || [finding.issueKey]).filter(Boolean).join(', ')
+          + '. ' + cleanEvidenceSnippet(finding.snippet),
         issueKey: finding.issueKey,
       })),
     ...(verdict.status === 'saved' ? [{
@@ -1245,9 +1313,7 @@ function Dashboard() {
     }
     return 'Live module data is unavailable.';
   };
-  const alertCount = feedState === 'loading'
-    ? null
-    : feedItems.filter((item) => item.priority >= 2).length;
+  const alertCount = feedState === 'loading' ? null : feedItems.length;
 
   const counts = blastCountLabels(blast?.findings);
   const statuses = {
@@ -1261,19 +1327,24 @@ function Dashboard() {
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),
     advisor: loading ? 'Checking release evidence...' : 'Read-only briefing and Rovo Chat',
     'judge-tools': graph
-      ? `Demo seeder ready · ${releaseCount} live issues`
+      ? `Seeder available · 5 MCP tools configured (4 read, 1 write) · ${releaseCount} selected issues`
       : 'Waiting for live Jira data',
   };
 
   const isAdvisorVisible = activePanel === 'advisor' || advisorPinned;
   const reviewCurrent = operatorRun?.projectKey === projectKey && operatorRun?.versionId === versionId;
-  const trace = reviewCurrent ? operatorTrace({ graph, blast, evidence, verdict, loading, verdictLoading, error }) : null;
+  const trace = reviewCurrent ? operatorTrace({
+    graph, blast, evidence, verdict, loading, verdictLoading, error, quickCases,
+    teamStatus: teamLookup?.graph === graph ? teamLookup.status : undefined,
+  }) : null;
+  const guidedStep = operatorRun?.step ?? 0;
+  const guidedFinished = trace?.finished && guidedStep === trace.steps.length - 1;
+  const onTeamLookupStatus = useCallback((status) => setTeamLookup({ graph, status }), [graph]);
   const beginReview = () => {
     if (!projectKey || loading || !graph) return;
-    setOperatorRun({ projectKey, versionId });
+    setOperatorRun({ projectKey, versionId, step: 0 });
     setOperatorOutcome(null);
     setActivePanel('butterfly');
-    loadProject(projectKey, versionId, true);
   };
   const refresh = () => {
     if (projectKey) loadProject(projectKey, versionId, true);
@@ -1325,7 +1396,8 @@ function Dashboard() {
               listOption('All project issues', ''),
               ...versions.map((version) => listOption(version.name, version.id)),
             ]}
-            value={listOption(selectedVersion, versionId)}
+            placeholder="Loading release scope..."
+            value={scopeResolved ? listOption(selectedVersion, versionId) : null}
             onChange={(option) => loadProject(projectKey, option?.value ?? '')}
           />
         </Stack>
@@ -1409,7 +1481,7 @@ function Dashboard() {
 
       {trace ? (
         <SectionMessage appearance={trace.partial ? 'warning' : 'information'}
-          title={trace.finished ? (trace.partial ? 'Review finished with gaps' : 'Release review finished') : 'Release review in progress'}>
+          title={guidedFinished ? (trace.partial ? 'Review finished with gaps' : 'Release review finished') : 'Release review in progress'}>
           <Stack space="space.075">
             <Text>{projectKey} · {selectedVersion}. This review only reads records.</Text>
             {trace.steps.map(({ label, state, panel, detail }) => (
@@ -1418,7 +1490,16 @@ function Dashboard() {
                 <Button appearance="subtle" onClick={() => setActivePanel(panel)}>Open {moduleCards.find((card) => card.id === panel).title}</Button>
               </Inline>
             ))}
-            {trace.finished ? (
+            <Text>{'Step ' + (guidedStep + 1) + '/' + trace.steps.length + ' · ' + trace.steps[guidedStep].label}</Text>
+            {guidedStep < trace.steps.length - 1 ? (
+              <Button onClick={() => {
+                const next = guidedStep + 1;
+                setOperatorRun({ ...operatorRun, step: next });
+                setActivePanel(trace.steps[next].panel);
+              }}>{'Next: ' + moduleCards.find((card) => card.id === trace.steps[guidedStep + 1].panel).title}</Button>
+            ) : null}
+            {trace.gaps.map((gap) => <Text key={gap}>{gap}</Text>)}
+            {guidedFinished ? (
               <Text>{trace.partial ? 'Review the gaps before relying on these results.' : 'The displayed Jira and Confluence reads finished. Review Courtroom for the decision.'}</Text>
             ) : null}
             {verdict.status === 'saved' && verdict.url ? <Link href={verdict.url} openNewTab>Open saved Confluence verdict</Link> : null}
@@ -1451,128 +1532,88 @@ function Dashboard() {
       ) : null}
 
       {!activePanel && !normalizedSearch ? (
-        <Stack space="space.200">
+        <Stack space="space.150">
           <Heading size="medium">Pre-Flight Release Cockpit</Heading>
+          {graph && storyRows.length ? (
+            <Box xcss={panelStyle}>
+              <Stack space="space.100">
+                <Heading size="small">Release stories and blockers</Heading>
+                <Text>{scopedIssueText(doneCount, releaseCount, graph.nodes.length)}</Text>
+                <Text>Overdue blockers are shown first, even if they are outside the selected release.</Text>
+                <Inline space="space.150" shouldWrap>
+                  {storyRows.map((issue) => (
+                    <Stack key={issue.key} space="space.050">
+                      <Link href={siteUrl + '/browse/' + issue.key} openNewTab>{issue.key}: {issue.summary}</Link>
+                      <Text>{[issue.status, issue.outsideSelection ? 'Outside selected release · dependency blocker' : 'Selected release issue'].join(' · ')}</Text>
+                    </Stack>
+                  ))}
+                </Inline>
+              </Stack>
+            </Box>
+          ) : null}
+          {quickCases ? (
+              <SectionMessage
+                appearance={quickCases.riskLevel === 'HIGH' ? 'warning' : 'information'}
+                title={evidence.state === 'scanning' || evidence.state === 'pending'
+                  ? 'Still checking release evidence'
+                  : quickCases.riskLevel === 'HIGH' ? 'Wait before shipping'
+                    : !evidence.isComplete || blast.cycles.length || !releaseCount || quickCases.riskLevel === 'UNKNOWN'
+                      ? 'Need more evidence' : quickCases.actionPlan.recommendedVerdict === 'Approve Release'
+                        ? 'Ship: review the evidence' : 'Wait before shipping'}
+              >
+                <Text>{evidence.state === 'scanning' || evidence.state === 'pending'
+                  ? 'Jira is loaded. Wait for the historical scan before treating a recommendation as final.'
+                  : quickCases.actionPlan.oneLineRecommendation}</Text>
+                <Text>{blastImpactSummary(blast.findings)} · {counts.blockers}{evidence.reason ? ' · ' + evidence.reason : ''}</Text>
+                <Inline space="space.100" shouldWrap>
+                  <Button appearance="primary" onClick={() => setActivePanel('courtroom')}>
+                    Open Courtroom &amp; Actions
+                  </Button>
+                  <Button appearance="subtle" onClick={() => setActivePanel('butterfly')}>
+                    View blockers
+                  </Button>
+                  <Button appearance="subtle" onClick={() => setActivePanel('advisor')}>Ask Advisor</Button>
+                </Inline>
+              </SectionMessage>
+          ) : null}
+          {graph && blast ? (
+            <Inline space="space.150" alignBlock="start" shouldWrap>
+              <Box xcss={panelStyle}>
+                <Stack space="space.075">
+                  <Heading size="small">Schedule &amp; delay risk</Heading>
+                  <Text>{counts.blockers} · {blastImpactSummary(blast.findings)}</Text>
+                  <Text>{'Jira target: ' + (graph.releaseDate || 'No target set')}</Text>
+                  <Text>{'Projected ship date: ' + (projectedShipDate(graph, blast) || 'Not enough data to set a date')}</Text>
+                  <Button appearance="subtle" onClick={() => setActivePanel('butterfly')}>See Blast Radius</Button>
+                </Stack>
+              </Box>
+              <Box xcss={panelStyle}>
+                <Stack space="space.075">
+                  <Heading size="small">Historical evidence</Heading>
+                  <Text>{evidence.progressLabel || evidence.coverageLabel || 'Waiting for past-risk evidence'}</Text>
+                  <Text>{evidence.isComplete
+                    ? countLabel(ghostFindings.length, 'distinct historical source')
+                    : 'Past-risk evidence is not complete.'}</Text>
+                  <Button appearance="subtle" onClick={() => setActivePanel('ghost')}>Open Past Risk Check</Button>
+                </Stack>
+              </Box>
+            </Inline>
+          ) : null}
+          <Heading size="medium">Release feed</Heading>
+          {feedState !== 'loading' ? <Text>{countLabel(feedItems.length, 'feed entry', 'feed entries')}</Text> : null}
+          {historyScanLimit < releaseCount ? (
+            <SectionMessage appearance="warning" title="Historical scan is capped">
+              <Text>{'Checking up to ' + historyScanLimit + ' of ' + releaseCount + ' selected issues. This is partial evidence; choose a narrower release for full coverage.'}</Text>
+            </SectionMessage>
+          ) : null}
           {feedState === 'loading' ? (
             <Box role="status">
               <Stack space="space.100">
-                <Text>Running pre-flight checks (Blast Radius + Past Risks + Readiness)...</Text>
+                <Text>Scanning live Ghost history and release alerts...</Text>
                 <FeedSkeleton />
               </Stack>
             </Box>
           ) : null}
-          {graph && blast ? (() => {
-            const quickCases = buildCourtroomCases({
-              graph,
-              blast,
-              history: historicalFindingsForCourtroom(historicalRisk),
-            });
-            const plan = quickCases.actionPlan;
-            const linkedBlockers = blast.findings?.activeBlockers || [];
-            const flaggedPastRisks = (historicalRisk?.scans || []).filter(
-              (s) => s.findingsCount > 0 && !s.mitigation?.acknowledged && !s.mitigation?.ignored,
-            );
-            const shipDate = projectedShipDate(graph, blast);
-            const verdictTitle = quickCases.riskLevel === 'HIGH'
-              ? 'Wait before shipping'
-              : evidence.state !== 'complete' || blast.cycles.length || !releaseCount || quickCases.riskLevel === 'UNKNOWN'
-                ? 'Need more evidence'
-                : plan?.recommendedVerdict === 'Approve Release'
-                  ? 'Ship: review the evidence'
-                  : 'Wait before shipping';
-            return (
-              <Stack space="space.150">
-                {/* 1. Unified Verdict Header */}
-                <SectionMessage
-                  appearance={quickCases.riskLevel === 'HIGH' ? 'warning' : 'information'}
-                  title={verdictTitle}
-                >
-                  <Text>{plan?.oneLineRecommendation || 'Release Verdict ready'}</Text>
-                  <Text>{blastImpactSummary(blast.findings)} · {counts.blockers}{evidence.reason ? ' · ' + evidence.reason : ''}</Text>
-                  <Inline space="space.100" shouldWrap>
-                    <Button appearance="primary" onClick={() => setActivePanel('courtroom')}>
-                      Open Courtroom &amp; Actions
-                    </Button>
-                    <Button appearance="subtle" onClick={() => setActivePanel('butterfly')}>
-                      See Blast Radius
-                    </Button>
-                    <Button appearance="subtle" onClick={() => setActivePanel('advisor')}>
-                      Ask Advisor
-                    </Button>
-                  </Inline>
-                </SectionMessage>
-
-                {/* 2. Both Risk Pillars Side-by-Side on One Screen */}
-                <Inline space="space.150" alignBlock="start" shouldWrap>
-                  <Box xcss={panelStyle}>
-                    <Stack space="space.075">
-                      <Inline space="space.100" alignBlock="center" spread="space-between">
-                        <Heading size="small">Schedule &amp; Delay Risk</Heading>
-                        <Lozenge appearance={linkedBlockers.length ? 'removed' : 'success'}>
-                          {linkedBlockers.length ? `${linkedBlockers.length} Blocker${linkedBlockers.length > 1 ? 's' : ''}` : 'On Track'}
-                        </Lozenge>
-                      </Inline>
-                      <Text>Projected ship date: {shipDate || 'Not enough data to set a date'}</Text>
-                      <Button appearance="subtle" spacing="compact" onClick={() => setActivePanel('butterfly')}>
-                        See Blast Radius
-                      </Button>
-                    </Stack>
-                  </Box>
-
-                  <Box xcss={panelStyle}>
-                    <Stack space="space.075">
-                      <Inline space="space.100" alignBlock="center" spread="space-between">
-                        <Heading size="small">Past Risk Check</Heading>
-                        <Lozenge appearance={flaggedPastRisks.length ? 'moved' : 'success'}>
-                          {flaggedPastRisks.length ? `${flaggedPastRisks.length} Open Risk${flaggedPastRisks.length > 1 ? 's' : ''}` : 'All Clear'}
-                        </Lozenge>
-                      </Inline>
-                      <Text color="color.text.subtle">
-                        Do not repeat previous mistakes — see what caused earlier problems before shipping.
-                      </Text>
-                      {flaggedPastRisks.length ? flaggedPastRisks.slice(0, 3).map((scan) => (
-                        <Stack key={scan.issueKey} space="space.025">
-                          <Link href={`${siteUrl}/browse/${encodeURIComponent(scan.issueKey)}`} openNewTab>
-                            {scan.issueKey}: {scan.summary}
-                          </Link>
-                          <Text color="color.text.subtle">
-                            {scan.findings?.[0]?.title || scan.headline}
-                          </Text>
-                        </Stack>
-                      )) : <Text>No unresolved past incident risks in this release.</Text>}
-                      <Button appearance="subtle" spacing="compact" onClick={() => setActivePanel('ghost')}>
-                        Open Past Risk Check
-                      </Button>
-                    </Stack>
-                  </Box>
-                </Inline>
-
-                {/* 3. Unified "Fix These First" Priority Queue */}
-                {plan?.focusQueue?.length ? (
-                  <Box xcss={panelStyle}>
-                    <Stack space="space.075">
-                      <Heading size="small">Fix these first (highest release impact)</Heading>
-                      <Text color="color.text.subtle">{doneCount}/{releaseCount} loaded Jira issues done.</Text>
-                      {plan.focusQueue.slice(0, 5).map((item, idx) => (
-                        <Inline key={item.key} space="space.100" alignBlock="center" shouldWrap>
-                          <Lozenge appearance={item.impactTier === 'MAIN' ? 'removed' : item.downstreamCount ? 'moved' : 'default'}>
-                            #{idx + 1} · {item.impactTier}
-                          </Lozenge>
-                          <Link href={`${siteUrl}/browse/${encodeURIComponent(item.key)}`} openNewTab>
-                            {item.key} · {item.summary}
-                          </Link>
-                          <Text>
-                            {item.status} · Due: {item.plannedDate ?? 'No date'}
-                            {item.downstreamCount ? ` · Blocks ${item.downstreamCount}` : ''}
-                          </Text>
-                        </Inline>
-                      ))}
-                    </Stack>
-                  </Box>
-                ) : null}
-              </Stack>
-            );
-          })() : null}
           {feedState === 'unavailable' ? (
             <SectionMessage appearance="warning" title="Some pre-flight evidence is unavailable">
               <Text>
@@ -1583,6 +1624,32 @@ function Dashboard() {
           {feedState === 'partial' ? (
             <SectionMessage appearance="warning" title="Pre-flight check is based on partial evidence">
               <Text>{evidence.warnings.join(' ')}</Text>
+            </SectionMessage>
+          ) : null}
+          {feedState !== 'loading' && feedItems.length ? feedItems.map((item) => (
+            <Pressable key={item.id} onClick={() => setActivePanel(item.module)}>
+              <Box xcss={panelStyle}>
+                <Stack space="space.100">
+                  <Inline space="space.100" alignBlock="center" shouldWrap>
+                    <Lozenge appearance={item.priority === 3 ? 'removed' : item.priority === 2 ? 'warning' : 'success'}>
+                      {item.priority === 3 ? 'CRITICAL' : item.priority === 2 ? 'REVIEW' : 'RECENT'}
+                    </Lozenge>
+                    <Heading size="small">{item.title}</Heading>
+                  </Inline>
+                  <Text>{item.detail}</Text>
+                  {item.outsideSelection ? <Text>Outside the selected release; included because it blocks release work.</Text> : null}
+                  {item.module === 'ghost'
+                    ? <Text>Open Ghost to inspect the linked source and mitigation details.</Text>
+                    : null}
+                </Stack>
+              </Box>
+            </Pressable>
+          )) : feedState === 'empty' ? (
+            <SectionMessage appearance="information" title="No release alerts in the current live data">
+              <Text>
+                No overdue blockers, medium/high historical findings, or pending verdicts were
+                returned for this project selection.
+              </Text>
             </SectionMessage>
           ) : null}
         </Stack>
@@ -1630,11 +1697,13 @@ function Dashboard() {
               loading={loading}
               error={error}
               onRefresh={refresh}
+              onTeamLookupStatus={onTeamLookupStatus}
             />
           ) : null}
           {activePanel === 'ghost' ? (
             <HistoricalRiskPanel
               contract={historicalRisk}
+              releaseIssueKeys={releaseIssueKeys}
               loading={historyLoading}
               siteUrl={siteUrl}
               evidence={evidence}
