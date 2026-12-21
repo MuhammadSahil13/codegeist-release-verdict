@@ -144,3 +144,5 @@ export async function applyScheduleCompression({ updates, confirmed }) {
 }
 
 export { listCourtroomSpaces };
+
+export { previewCourtroomVerdictUpdate, updateCourtroomVerdict } from './confluence';

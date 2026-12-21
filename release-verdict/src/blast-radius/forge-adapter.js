@@ -31,7 +31,7 @@ export async function loadBlastRadius({
   const graph = await readGraph(jira, { projectKey, versionId, versions, siteUrl, timeZone });
   if (includeTeamworkGraph) {
     const affectedOwners = computeBlastRadius(graph).findings.affectedOwners;
-    const enrichment = await enrichAffectedOwnersWithTeams(affectedOwners);
+    const enrichment = await enrichAffectedOwnersWithTeams(affectedOwners.filter((owner) => owner.ownerId || owner.name !== 'Unassigned'));
     graph.teamworkGraph = { ...enrichment.status, owners: enrichment.owners };
   }
   return graph;

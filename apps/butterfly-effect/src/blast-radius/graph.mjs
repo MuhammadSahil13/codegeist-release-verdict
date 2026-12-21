@@ -157,7 +157,12 @@ export function computeBlastRadius(input, simulation) {
   });
   const impacted = items.filter((item) => item.hasDelay && item.blockedBy.length);
   const owners = new Map();
+  const unassignedTicketKeys = [];
   for (const item of impacted) {
+    if (!item.ownerId && item.assignee === 'Unassigned') {
+      unassignedTicketKeys.push(item.key);
+      continue;
+    }
     const id = item.ownerId ?? item.assignee;
     const owner = owners.get(id) ?? { name: item.assignee, ticketKeys: [] };
     owner.ticketKeys.push(item.key);
@@ -176,7 +181,9 @@ export function computeBlastRadius(input, simulation) {
       activeBlockers,
       blockedItems: impacted.map(({ key, summary, assignee, plannedDate, impactedDate, blockedBy }) =>
         ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, impactedDate, blockedBy })),
-      affectedOwners: Array.from(owners.values()),
+      affectedOwners: [...owners.values(), ...(unassignedTicketKeys.length
+        ? [{ name: 'Unassigned', ticketKeys: unassignedTicketKeys }] : [])],
+      unassignedTicketKeys,
       impliedReleaseDate: date(knownDate),
       criticalChain: critical?.chain ?? [],
     },

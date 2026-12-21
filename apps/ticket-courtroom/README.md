@@ -10,6 +10,12 @@ Confluence space key when saving a decision. Jira is required; Confluence is an
 optional compatible app and must be installed to search history and save
 verdicts. Automated test and QA results are not inferred by this app.
 
+Read-back uses the declared read:page:confluence scope with the current user's
+access. When approved for deployment, an existing install may need a scope
+upgrade. Updating requires an exact managed page, a reviewed version and
+before/after values, and separate confirmation. Unmarked older pages and
+pages with reported drafts or inconclusive draft checks are refused.
+
 ## Development
 
 ```powershell

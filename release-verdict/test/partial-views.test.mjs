@@ -176,7 +176,8 @@ test('P3: owners are unique real assignees; unassigned issues are reported separ
   graph.nodes.find((node) => node.key === 'KAN-5').assignee = 'Unassigned';
   graph.nodes.find((node) => node.key === 'KAN-5').ownerId = null;
   const { findings } = computeBlastRadius(graph);
-  assert.deepEqual(findings.affectedOwners.map((owner) => owner.name).sort(), ['Ana', 'Ben', 'Cy']);
+  assert.deepEqual(findings.affectedOwners.map((owner) => owner.name).sort(), ['Ana', 'Ben', 'Cy', 'Unassigned']);
+  assert.equal(blastCountLabels(findings).owners, '3 affected owners');
   assert.deepEqual(findings.unassignedTicketKeys, ['KAN-5']);
 });
 

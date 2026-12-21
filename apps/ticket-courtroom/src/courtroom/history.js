@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { isCourtroomDecision } from './logic.mjs';
 
 const stopWords = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'your', 'have',
@@ -134,7 +135,7 @@ export async function collectHistoricalRisks(graph, siteUrl) {
       confluenceStatus = `unavailable (HTTP ${response.status})`;
     } else {
       const data = await response.json();
-      confluenceFindings = (data.results || []).map((item) => {
+      confluenceFindings = (data.results || []).filter((item) => !isCourtroomDecision(item.title || item.content?.title)).map((item) => {
         const content = item.content || {};
         const title = item.title || content.title || 'Untitled page';
         const excerpt = (item.excerpt || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();

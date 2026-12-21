@@ -9,7 +9,7 @@ import {
   summarizeSimulationTradeoff,
 } from '../blast-radius/graph.mjs';
 import { dependencyGraphWarning } from '../dashboard/history.mjs';
-import { affectedOwnerTeamLabels } from '../dashboard/presentation.mjs';
+import { affectedOwnerTeamLabels, assignedBlastOwners, blastPlainHeadline } from '../dashboard/presentation.mjs';
 import { EvidenceNotice } from './evidence';
 import { countLabel } from '../text.mjs';
 
@@ -67,23 +67,6 @@ const changeLabel = (item) => {
   }
   return 'On track';
 };
-
-function buildPlainHeadline(shown, data) {
-  const blockers = shown.findings.activeBlockers;
-  const downstreamHit = shown.findings.blockedItems.length + shown.findings.bufferedItems.length;
-  const releaseName = data.fixVersion || data.projectKey;
-
-  if (!blockers.length && !downstreamHit) {
-    return `All clear — no overdue blockers are threatening ${releaseName}.`;
-  }
-  const keyStoriesCount = blockers.length || shown.findings.lateIssues.length;
-  const topBlocker = blockers[0];
-  const sourceDetail = topBlocker ? ` (starting with ${topBlocker.summary}, ${topBlocker.daysLate}d late)` : '';
-  const dateText = shown.findings.impliedReleaseDate
-    ? ` — projected ship date: ${shown.findings.impliedReleaseDate}`
-    : '';
-  return `${countLabel(keyStoriesCount, 'key story', 'key stories')}${sourceDetail} impact ${countLabel(downstreamHit, 'downstream story', 'downstream stories')} in ${releaseName}${dateText}. Finish these first.`;
-}
 
 function IssueCard({ issue, baseline, critical, inspect, siteUrl, compact = false }) {
   const changed = baseline && (baseline.state !== issue.state || baseline.impactedDate !== issue.impactedDate);
@@ -209,7 +192,7 @@ export function BlastRadiusPanel({
   const impactedCount = shown?.findings.blockedItems.length || 0;
   const bufferedCount = shown?.findings.bufferedItems.length || 0;
   const downstreamCount = impactedCount + bufferedCount;
-  const ownerNames = (shown?.findings.affectedOwners || []).map((owner) => owner.name);
+  const ownerNames = assignedBlastOwners(shown?.findings.affectedOwners).map((owner) => owner.name);
   const teamLabels = affectedOwnerTeamLabels(shown?.findings.affectedOwners, data?.teamworkGraph?.owners);
   const shipStatusAtRisk = Boolean(
     shown && (shown.findings.activeBlockers.length || shown.findings.blockedItems.length || shown.findings.bufferedItems.length),
@@ -262,7 +245,7 @@ export function BlastRadiusPanel({
           {/* 1. Plain-English Headline */}
           <SectionMessage
             appearance={shipStatusAtRisk ? 'warning' : 'confirmation'}
-            title={buildPlainHeadline(shown, data)}
+            title={blastPlainHeadline(shown, data)}
           >
             <Text>
               Computed {new Date(data.computedAt).toLocaleString()} · {data.nodes.length} Jira issues loaded ({data.releaseCount} in selection).
@@ -472,7 +455,12 @@ export function BlastRadiusPanel({
           ) : null}
 
           {/* Teamwork Graph Team Enrichment Note */}
-          {data.teamworkGraph && shown.findings.affectedOwners.length ? (
+          {shown.findings.unassignedTicketKeys.length ? (
+            <SectionMessage appearance="warning" title="Affected issues without an assignee">
+              {shown.findings.unassignedTicketKeys.map((key) => <Link key={key} href={`${data.siteUrl}/browse/${key}`} openNewTab>{key}</Link>)}
+            </SectionMessage>
+          ) : null}
+          {data.teamworkGraph && ownerNames.length ? (
             <SectionMessage
               appearance={data.teamworkGraph.failed ? 'warning' : 'information'}
               title={teamLabels.length

@@ -15,7 +15,8 @@ export async function checkReleaseReadiness({ projectKey, fixVersion = '', siteU
   if (!isProjectKey(project)) throw new Error('Provide a valid Jira project key.');
   if (typeof fixVersion !== 'string') throw new Error('fixVersion must be a release name.');
   const versions = await listCourtroomVersions(project);
-  const releaseName = fixVersion.trim();
+  const requestedRelease = fixVersion.trim();
+  const releaseName = /^all project issues$/i.test(requestedRelease) ? '' : requestedRelease;
   const version = releaseName
     ? versions.find((candidate) => candidate.name.toLowerCase() === releaseName.toLowerCase())
     : null;
@@ -74,10 +75,11 @@ export async function getPrioritySprintStories({ projectKey, fixVersion = '', si
   const project = typeof projectKey === 'string' ? projectKey.trim().toUpperCase() : '';
   if (!isProjectKey(project)) throw new Error('Provide a valid Jira project key.');
   const versions = await listCourtroomVersions(project);
-  const releaseName = String(fixVersion || '').trim();
+  const requestedRelease = String(fixVersion || '').trim();
+  const releaseName = /^all project issues$/i.test(requestedRelease) ? '' : requestedRelease;
   const version = releaseName
     ? versions.find((candidate) => candidate.name.toLowerCase() === releaseName.toLowerCase())
-    : versions.find((candidate) => !candidate.released) || null;
+    : null;
   if (releaseName && !version) {
     throw new Error(`Jira release "${releaseName}" was not found in project ${project}.`);
   }

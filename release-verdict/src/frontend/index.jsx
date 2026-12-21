@@ -18,6 +18,7 @@ import { invoke } from '@forge/bridge';
 import {
   GHOST_LABELS,
   ticketEvidence,
+  evidenceSpaceLabel,
   ghostRiskAppearance,
   ghostSourceLabel,
   relatedWorkLabel,
@@ -193,7 +194,7 @@ const App = () => {
               <Stack space="space.075">
                 <Inline space="space.100" alignBlock="center" spread="space-between">
                   <Link href={item.url} openNewTab>
-                    {item.title}
+                    {item.title}{item.evidenceCopies.length ? ' (' + evidenceSpaceLabel(item) + ')' : ''}
                   </Link>
                   <Inline space="space.050">
                     <Lozenge appearance={sourceAppearance(item.source)}>
@@ -205,6 +206,11 @@ const App = () => {
                   </Inline>
                 </Inline>
 
+                {item.evidenceCopies.map((copy) => copy.url ? (
+                  <Link key={copy.url} href={copy.url} openNewTab>
+                    {'Also available in: ' + evidenceSpaceLabel(copy)}
+                  </Link>
+                ) : <Text key={copy.id}>{evidenceSpaceLabel(copy)}</Text>)}
                 {!isDuplicateTitleSnippet(item.title, item.snippet) ? (
                   <Tooltip content={item.fullSnippet || item.snippet}>
                     <Text>{item.snippet}</Text>

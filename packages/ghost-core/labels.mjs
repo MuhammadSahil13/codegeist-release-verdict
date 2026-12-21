@@ -102,6 +102,35 @@ export function uniqueReleaseFindings(scans = []) {
   }
   return [...bySource.values()];
 }
+/**
+ * Group same-titled Confluence records as one visible card, without treating
+ * different pages as the same source. Every original link remains available.
+ */
+export function groupConfluenceEvidence(findings = []) {
+  const grouped = new Map();
+  for (const item of findings) {
+    const title = String(item.title || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+    const key = item.source === 'CONFLUENCE' && title ? 'confluence:title:' + title : sourceIdentity(item);
+    const list = grouped.get(key) || [];
+    list.push(item);
+    grouped.set(key, list);
+  }
+  const severity = { HIGH: 3, MEDIUM: 2, LOW: 1 };
+  return [...grouped].map(([evidenceGroup, items]) => {
+    const sorted = [...items].sort((a, b) =>
+      (severity[b.severity] || 0) - (severity[a.severity] || 0)
+        || (Number(b.score) || 0) - (Number(a.score) || 0));
+    const [best, ...evidenceCopies] = sorted;
+    return { ...best, evidenceGroup, evidenceCopies };
+  });
+}
+
+export function evidenceSpaceLabel(finding) {
+  const space = String(finding?.url || '').match(/\/spaces\/([^/?#]+)/i)?.[1];
+  if (!space) return 'Confluence copy';
+  return space.startsWith('~') || /^%7e/i.test(space) ? 'Personal space' : 'Space ' + space;
+}
+
 export function ticketEvidence(findings = []) {
   const primary = uniqueReleaseFindings([{ findings }]);
   const seen = new Set(primary.map(sourceIdentity));
@@ -112,14 +141,17 @@ export function ticketEvidence(findings = []) {
     return true;
   });
   return {
-    groups: primary.map((finding) => ({
-      ...finding,
-      teamworkGraph: {
-        ...finding.teamworkGraph,
-        relatedJiraWorkItems: unique(finding.teamworkGraph?.relatedJiraWorkItems, 'jira'),
-        linkedConfluencePages: unique(finding.teamworkGraph?.linkedConfluencePages, 'page'),
-      },
-    })),
+    groups: groupConfluenceEvidence(primary).map((finding) => {
+      const sources = [finding, ...finding.evidenceCopies];
+      return {
+        ...finding,
+        teamworkGraph: {
+          ...finding.teamworkGraph,
+          relatedJiraWorkItems: unique(sources.flatMap((item) => item.teamworkGraph?.relatedJiraWorkItems || []), 'jira'),
+          linkedConfluencePages: unique(sources.flatMap((item) => item.teamworkGraph?.linkedConfluencePages || []), 'page'),
+        },
+      };
+    }),
     count: seen.size,
   };
 }

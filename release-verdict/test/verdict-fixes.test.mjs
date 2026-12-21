@@ -110,7 +110,7 @@ test('Bug 2: owners are real assignees; Unassigned is reported separately', () =
     edges: [['KAN-1', 'KAN-2'], ['KAN-1', 'KAN-3']],
   });
   assert.equal(result.findings.blockedItems.length, 2);
-  assert.deepEqual(result.findings.affectedOwners.map((owner) => owner.name), ['khushalsai']);
+  assert.deepEqual(result.findings.affectedOwners.map((owner) => owner.name), ['khushalsai', 'Unassigned']);
   assert.deepEqual(result.findings.unassignedTicketKeys, ['KAN-3']);
 });
 

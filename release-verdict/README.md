@@ -99,3 +99,23 @@ The Advisor tab includes a read-only live-evidence briefing. Its Rovo Chat
 button is shown as available only when Forge reports that Rovo is enabled on
 the current site. MCP client access needs separate admin exposure and OAuth.
 Configured tools are not evidence of a successful connection.
+
+In Rovo Chat, preview the exact change and confirm it separately before invoking
+a write. Existing managed verdict updates, the release-risk label, eligible
+workflow transitions, and exact issue comments are Rovo actions, not new
+external MCP tools. The original read-only MCP requirement still conflicts
+with the separately configured, unchanged story write tool.
+An accepted write without successful read-back is unverified; inspect before
+retrying. Judge smoke tests should not execute writes without approval.
+
+## Judge smoke test
+
+- Use a fresh Forge demo site with Jira and Confluence. Install **only Release Verdict**. Standalone Ghost and Ticket Courtroom are separate development apps, not prerequisites.
+- In the Jira project open **Release Verdict → Tools**. Preview the sample scenario, verify the target project and Confluence space, and confirm only if you intend to create demo records.
+- Compare **Home**, **Blast**, **Past Risks**, and **Courtroom** on the same release selection. Confirm the alert total agrees with the alert cards. Blast reports impacted and buffer-absorbed work separately, and withholds dates when the dependency data is incomplete or cyclic.
+- On the one-click payment ticket, expand **Past Risk Check**. On a clean install there is one result. Review the incident and verification-plan links.
+- In **Advisor**, use read-only prompts such as “What is blocking this release?” or “Make a rescue plan without changing Jira.” The briefing works without Rovo. The separate Release Verdict Agent in Rovo Chat requires Rovo on that site.
+- For external MCP, enable the installation’s tools in Atlassian Administration and connect a client through Atlassian authorization. List the definitions, then call only the read-only check-release-readiness tool with the project key. Configured tools do not prove a live connection. Do not run the Jira write tool in a judge smoke test.
+- Open an existing Courtroom verdict in Confluence. Do not present a TEST ONLY page as a real decision. Creating a page, changing Jira, and seeding demo data require confirmation of the exact changes.
+
+A development deployment is not an external judge install link. Follow the organizer's rules and Atlassian distribution instructions separately.

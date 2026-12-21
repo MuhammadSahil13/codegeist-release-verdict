@@ -1,3 +1,4 @@
+import { previewCourtroomVerdictUpdate, updateCourtroomVerdict } from '../courtroom/confluence';
 import Resolver from '@forge/resolver';
 import { listBlastRadiusVersions, loadBlastRadius, getBlastRadiusFindings } from '../blast-radius/forge-adapter';
 import { scanGhostHistory, saveMitigation } from './ghost';
@@ -195,6 +196,15 @@ resolver.define('seedShoppingScenario', async ({ context, payload }) => {
   } catch (error) {
     return { error: error?.message || 'Could not seed the Shopping App scenario.' };
   }
+});
+
+resolver.define('previewCourtroomVerdictUpdate', async ({ context, payload }) => {
+  try { return await previewCourtroomVerdictUpdate({ ...payload, siteUrl: context?.siteUrl || '' }); }
+  catch (error) { return { error: error.message }; }
+});
+resolver.define('updateCourtroomVerdict', async ({ context, payload }) => {
+  try { return await updateCourtroomVerdict({ ...payload, siteUrl: context?.siteUrl || '' }); }
+  catch (error) { return { error: error.message }; }
 });
 
 export const handler = resolver.getDefinitions();

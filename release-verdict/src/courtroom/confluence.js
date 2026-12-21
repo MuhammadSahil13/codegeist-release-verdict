@@ -1,7 +1,9 @@
 import api, { route } from '@forge/api';
+import { assertReviewedVerdict, buildVerdictUpdate, managedMarker, persistReviewedVerdict } from './verdict-update.mjs';
 import {
   escapeXml,
   findSpaceByKey,
+  matchesPublishedVerdict,
   normalizeSpaceKey,
   validSpaceKey,
 } from './logic.mjs';
@@ -73,13 +75,14 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
   const cases = snapshot.cases;
   const savedAt = new Date().toISOString();
   const releaseName = cases.fixVersion || 'All project issues';
-  const title = `Release Verdict - ${cases.projectKey} - ${releaseName} - ${savedAt.slice(0, 10)}`;
+  const title = `Release Verdict - ${cases.projectKey} - ${releaseName} - ${savedAt}`;
   const issues = snapshot.graph.nodes.filter((issue) => issue.inRelease);
   const findings = [
     ...snapshot.history.jiraFindings,
     ...snapshot.history.confluenceFindings,
   ].slice(0, 10);
   const body = [
+    managedMarker(APP_LABEL, cases.projectKey, escapeXml(releaseName), escapeXml(normalizedSpaceKey)),
     `<h1>Release Verdict: ${escapeXml(releaseName)}</h1>`,
     `<p><strong>Project:</strong> ${escapeXml(cases.projectKey)}</p>`,
     `<p><strong>Decision:</strong> ${escapeXml(verdict)}</p>`,
@@ -115,15 +118,66 @@ export async function publishVerdict({ snapshot, verdict, targetDate, rationale,
     throw new Error(`Could not save the verdict page (HTTP ${response.status}).`);
   }
 
-  const page = await response.json();
-  const webui = page._links?.webui || '';
-  const pageUrl = webui.startsWith('http')
-    ? webui
-    : `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`;
-  return {
-    title: page.title || title,
-    pageUrl,
-    verdict,
-    lastModified: page.version?.createdAt || savedAt,
-  };
+  let page;
+  let verified = false;
+  try {
+    page = await response.json();
+    if (page.id) {
+      const readback = await api.asUser().requestConfluence(
+        route`/wiki/api/v2/pages/${page.id}?body-format=storage`,
+        { headers: { Accept: 'application/json' } },
+      );
+      const saved = readback.ok ? await readback.json() : null;
+      verified = matchesPublishedVerdict(saved, { id: page.id, spaceId: space.id, title, body });
+    }
+  } catch {
+    // A successful POST is not retryable just because readback failed.
+  }
+  const webui = page?._links?.webui;
+  const pageUrl = webui
+    ? (webui.startsWith('http') ? webui : `${siteUrl}/wiki${webui.startsWith('/wiki') ? webui.slice(5) : webui}`)
+    : (page?.id ? `${siteUrl}/wiki/pages/viewpage.action?pageId=${encodeURIComponent(page.id)}` : null);
+  return { title: page?.title || title, pageUrl, verified, verdict, lastModified: page?.version?.createdAt || savedAt };
+}
+
+const APP_LABEL = 'Release Verdict';
+
+async function loadManagedVerdict(input, siteUrl) {
+  const key = typeof input.spaceKey === 'string' ? input.spaceKey.trim() : '';
+  if (!validSpaceKey(key) || !/^[1-9]\d*$/.test(input.pageId || '')) throw new Error('Select an exact Confluence page ID and space.');
+  const client = api.asUser();
+  const options = { headers: { Accept: 'application/json' } };
+  const spaces = await client.requestConfluence(route`/wiki/api/v2/spaces?keys=${key}&limit=1`, options);
+  if (!spaces.ok) throw new Error('Could not identify the selected Confluence space.');
+  const space = (await spaces.json()).results?.find((item) => item.key === key);
+  if (!space?.id) throw new Error('Could not identify the selected Confluence space.');
+  const res = await client.requestConfluence(route`/wiki/api/v2/pages/${input.pageId}?body-format=storage`, options);
+  if (!res.ok) throw new Error('Could not read that Confluence page.');
+  const page = await res.json();
+  const result = buildVerdictUpdate({ app: APP_LABEL, page, spaceId: space.id, input: { ...input, spaceKey: key } });
+  return { ...result, client, space, page, pageUrl: `${siteUrl || ''}/wiki/pages/viewpage.action?pageId=${encodeURIComponent(input.pageId)}` };
+}
+
+export async function previewCourtroomVerdictUpdate({ siteUrl, ...input }) {
+  const { preview, pageUrl } = await loadManagedVerdict(input, siteUrl);
+  return { ...preview, pageUrl };
+}
+
+export async function updateCourtroomVerdict({ confirmed, preview, siteUrl }) {
+  if (confirmed !== true) throw new Error('Review and confirm the exact verdict changes first.');
+  const { preview: current, updatedBody, client, page, space, pageUrl } = await loadManagedVerdict(
+    { ...preview, ...preview?.after }, siteUrl,
+  );
+  assertReviewedVerdict(preview, current);
+  const { verified, version } = await persistReviewedVerdict({
+    current, updatedBody, spaceId: space.id,
+    requestDraft: () => client.requestConfluence(route`/wiki/api/v2/pages/${current.pageId}?get-draft=true&status=draft`,
+      { headers: { Accept: 'application/json' } }),
+    writePage: (body) => client.requestConfluence(route`/wiki/api/v2/pages/${current.pageId}`, {
+      method: 'PUT', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }),
+    readPage: () => client.requestConfluence(route`/wiki/api/v2/pages/${current.pageId}?body-format=storage`,
+      { headers: { Accept: 'application/json' } }),
+  });
+  return { title: page.title, pageUrl, verified, version };
 }

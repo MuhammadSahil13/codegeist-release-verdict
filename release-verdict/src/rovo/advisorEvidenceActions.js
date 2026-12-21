@@ -6,7 +6,7 @@ import { listCourtroomVersions } from '../courtroom/service';
 import { collectReleaseHistoricalRisk, getSavedReleaseVerdict } from '../dashboard/service';
 import { historicalRiskBatchSize, prioritizeHistoricalIssueKeys } from '../dashboard/history.mjs';
 import { getHistoricalRisks } from '../mcp/service';
-import { affectedOwnerTeamLabels } from '../dashboard/presentation.mjs';
+import { assignedBlastOwners, affectedOwnerTeamLabels } from '../dashboard/presentation.mjs';
 import { uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
 const inputOf = (payload) => payload?.payload || payload || {};
@@ -31,7 +31,8 @@ async function snapshot(payload, context = {}) {
   const input = inputOf(payload);
   const projectKey = String(input.projectKey || '').trim().toUpperCase();
   if (!projectKeyPattern.test(projectKey)) throw new Error('Choose a valid Jira project key.');
-  const fixVersion = String(input.fixVersion || '').trim();
+  const requested = String(input.fixVersion || '').trim();
+  const fixVersion = /^all project issues$/i.test(requested) ? '' : requested;
   const versions = await listCourtroomVersions(projectKey);
   const version = fixVersion
     ? versions.find((item) => item.name.toLowerCase() === fixVersion.toLowerCase())
@@ -46,7 +47,7 @@ const issueLink = (siteUrl, key) => (siteUrl || '') + '/browse/' + encodeURIComp
 const graphWarnings = ({ graph, blast }) => [
   ...(graph.partial || graph.limited ? ['Some linked Jira issues could not be accessed.'] : []),
   ...(blast.cycles.length ? ['A dependency loop makes the release date uncertain.'] : []),
-  ...(blast.uncertainReleaseDate ? ['Some dependent work has no usable date.'] : []),
+  ...(blast.uncertainReleaseDate && !blast.cycles.length ? ['Some dependent work has no usable date.'] : []),
 ];
 const fail = (message) => ({ status: 'unavailable', message });
 
@@ -91,11 +92,12 @@ export async function getBlastRadiusAction(payload = {}, context = {}) {
       blockers: impact.activeBlockers.slice(0, 12).map(attachLink),
       impacted: impact.blockedItems.slice(0, 12).map(attachLink),
       impactedDetailsShown: Math.min(12, impact.blockedItems.length),
-      owners: impact.affectedOwners.map(({ name, ticketKeys }) => ({ name, ticketKeys })),
+      unassignedTicketKeys: impact.unassignedTicketKeys,
+      owners: assignedBlastOwners(impact.affectedOwners).map(({ name, ticketKeys }) => ({ name, ticketKeys })),
       verifiedOwnerTeams: affectedOwnerTeamLabels(impact.affectedOwners, graph.teamworkGraph?.owners),
       teamAvailability: graph.teamworkGraph?.status === 'ready' ? 'Team membership available for the owners listed.' : 'Not all affected Jira assignees have visible team memberships.',
       cyclePaths: shown.cycles, partial,
-      earliestSafeRelease: partial.length ? null : impact.impliedReleaseDate,
+      projectedShipDate: partial.length ? null : impact.impliedReleaseDate,
       focus: rankStoriesByImpact(shown).slice(0, 5).map(attachLink),
     };
   } catch {
@@ -149,6 +151,7 @@ async function releaseEvidence(payload, context) {
     riskLevel: cases.riskLevel, issueCount: cases.releaseCount, doneCount: cases.doneCount,
     blockers: blast.findings.activeBlockers.map((item) => ({ ...item, url: issueLink(graph.siteUrl, item.key) })),
     impactedCount: blast.findings.blockedItems.length,
+    bufferedCount: blast.findings.bufferedItems.length,
     shipEvidence: cases.shipCase, waitEvidence: cases.dontShipCase,
     nextStep: cases.actionPlan.oneLineRecommendation, partial,
     pastEvidence: uniqueReleaseFindings(sample.scans).slice(0, 6).map(({ title, source, severity, url }) => ({ title, source, severity, url })),

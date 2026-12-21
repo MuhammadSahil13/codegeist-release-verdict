@@ -112,3 +112,64 @@ test('input helpers reject unsafe release and Confluence identifiers', () => {
   assert.equal(validSpaceKey('TEAM" OR type=page'), false);
   assert.equal(escapeXml('A & <B>'), 'A &amp; &lt;B&gt;');
 });
+
+test('verdict readback requires the exact page, space, title and contents', async () => {
+  const { matchesPublishedVerdict } = await import('../src/courtroom/logic.mjs');
+  const expected = { id: '123', spaceId: '4', title: 'Verdict', body: '<p>Delay</p>' };
+  const saved = { ...expected, status: 'current', body: { storage: { value: expected.body } } };
+  assert.equal(matchesPublishedVerdict(saved, expected), true);
+  for (const variant of [null, { ...saved, id: '99' }, { ...saved, spaceId: '8' },
+    { ...saved, title: 'Other' }, { ...saved, status: 'draft' }, { ...saved, body: {} }]) {
+    assert.equal(matchesPublishedVerdict(variant, expected), false);
+  }
+});
+
+test('managed verdict changes only exact reviewed fields and rejects stale or foreign pages', async () => {
+  const { buildVerdictUpdate, assertReviewedVerdict, managedMarker } = await import('../src/courtroom/verdict-update.mjs');
+  const app = 'Release Verdict';
+  const input = { pageId: '987', projectKey: 'KAN', releaseName: 'Shopping & QA', spaceKey: 'SD',
+    verdict: 'Delay Release', targetDate: 'After QA', rationale: 'Risk < high' };
+  const body = managedMarker(app, 'KAN', 'Shopping &amp; QA', 'SD')
+    + '<p><strong>Decision:</strong> Approve Release</p><p><strong>Target date or conditions:</strong> Not specified</p>'
+    + '<p><strong>Rationale:</strong> Safe &amp; ready</p><h2>Evidence</h2><p>Keep me exactly.</p>';
+  const page = { id: '987', spaceId: '10', title: 'Release Verdict - KAN - Shopping & QA - 2026-12-21',
+    status: 'current', version: { number: 9 }, body: { storage: { value: body } } };
+  const { preview, updatedBody } = buildVerdictUpdate({ app, page, spaceId: '10', input });
+  assert.equal(preview.before.rationale, 'Safe & ready');
+  assert.equal(preview.after.rationale, 'Risk < high');
+  assert.match(updatedBody, /Risk &lt; high/);
+  assert.ok(updatedBody.endsWith('<h2>Evidence</h2><p>Keep me exactly.</p>'));
+  assert.doesNotThrow(() => assertReviewedVerdict(preview, preview));
+  assert.throws(() => assertReviewedVerdict(preview, { ...preview, version: 10 }), /changed since review/);
+  assert.throws(() => assertReviewedVerdict(preview, { ...preview, after: { ...preview.after, rationale: 'Unreviewed' } }), /changed since review/);
+  assert.throws(() => buildVerdictUpdate({ app, page, spaceId: '11', input }), /not a managed verdict/);
+  assert.throws(() => buildVerdictUpdate({ app, page, spaceId: '10', input: { ...input, releaseName: 'Other' } }), /not a managed verdict/);
+  assert.throws(() => buildVerdictUpdate({ app, page: { ...page, body: { storage: { value: body.replace(/^<p>.*?<\/p>/, '') } } }, spaceId: '10', input }), /not a managed verdict/);
+  assert.throws(() => buildVerdictUpdate({ app, page, spaceId: '10', input: { ...input, ...preview.before } }), /No verdict changes/);
+});
+
+test('Confluence update fixture checks draft, next version, conflict, and actual readback', async () => {
+  const { persistReviewedVerdict } = await import('../src/courtroom/verdict-update.mjs');
+  const current = { pageId: '8', title: 'Review', version: 3 };
+  const updatedBody = '<p>Delay</p>';
+  let writes = 0;
+  const fixture = {
+    current, updatedBody, spaceId: '4',
+    requestDraft: async () => ({ status: 404 }),
+    writePage: async (body) => {
+      writes++;
+      assert.deepEqual(body, { id: '8', title: 'Review', status: 'current',
+        body: { representation: 'storage', value: updatedBody }, version: { number: 4 } });
+      return { ok: true };
+    },
+    readPage: async () => ({ ok: true, json: async () => ({ id: '8', title: 'Review', spaceId: '4',
+      status: 'current', version: { number: 4 }, body: { storage: { value: updatedBody } } }) }),
+  };
+  await assert.rejects(persistReviewedVerdict({ ...fixture, requestDraft: async () => ({ status: 200 }) }), /active draft/);
+  await assert.rejects(persistReviewedVerdict({ ...fixture, requestDraft: async () => ({ status: 403 }) }), /could not be ruled out/);
+  assert.equal(writes, 0);
+  await assert.rejects(persistReviewedVerdict({ ...fixture, writePage: async () => ({ status: 409 }) }), /page changed/);
+  assert.deepEqual(await persistReviewedVerdict(fixture), { verified: true, version: 4 });
+  assert.deepEqual(await persistReviewedVerdict({ ...fixture, readPage: async () => ({ ok: false }) }), { verified: false, version: 4 });
+  assert.equal(writes, 2);
+});

@@ -18,3 +18,5 @@ export {
   getPastRiskAction,
   getCourtroomEvidenceAction,
 } from './rovo/advisorEvidenceActions';
+export { previewCourtroomVerdictUpdateAction, updateCourtroomVerdictAction } from './rovo/verdictActions';
+export { getReleaseRiskLabelState, addReleaseRiskLabel, getReleaseTransitionPlan, transitionReleaseIssue, getReleaseCommentPlan, addReleaseComment } from './rovo/jiraConfirmedActions';

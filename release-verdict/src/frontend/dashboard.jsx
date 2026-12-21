@@ -46,7 +46,7 @@ import { countLabel } from '../text.mjs';
 import { BlastRadiusPanel } from './blast-radius';
 import { EvidenceNotice } from './evidence';
 import { AdvisorPanel } from './advisor';
-import { sourceIdentity, uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
+import { groupConfluenceEvidence, sourceIdentity, uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
 const panelStyle = xcss({
   backgroundColor: 'elevation.surface',
@@ -440,6 +440,8 @@ function CourtroomPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [existingVerdictId, setExistingVerdictId] = useState('');
+  const [updatePreview, setUpdatePreview] = useState(null);
   const [savedPage, setSavedPage] = useState(null);
 
   useEffect(() => {
@@ -480,6 +482,37 @@ function CourtroomPanel({
     setDecision((current) => current || actionPlan.recommendedVerdict);
     setRationale((current) => current || actionPlan.recommendedRationale);
   }, [actionPlan?.recommendedVerdict, actionPlan?.recommendedRationale]);
+
+  async function reviewVerdictUpdate() {
+    setSaving(true);
+    setError('');
+    setSavedPage(null);
+    try {
+      const result = await invoke('previewCourtroomVerdictUpdate', {
+        pageId: existingVerdictId.trim(), projectKey, spaceKey,
+        releaseName: snapshot?.cases?.fixVersion || 'All project issues', verdict: decision, targetDate, rationale,
+      });
+      if (result?.error) throw new Error(result.error);
+      setUpdatePreview(result);
+    } catch (error) {
+      setError(error.message || 'Could not preview that verdict.');
+    } finally { setSaving(false); }
+  }
+
+  async function confirmVerdictUpdate() {
+    if (!updatePreview || saving) return;
+    const preview = updatePreview;
+    setUpdatePreview(null);
+    setSaving(true);
+    setError('');
+    try {
+      const result = await invoke('updateCourtroomVerdict', { confirmed: true, preview });
+      if (result?.error) throw new Error(result.error);
+      setSavedPage(result);
+    } catch (error) {
+      setError(error.message || 'Could not verify the verdict update.');
+    } finally { setSaving(false); }
+  }
 
   const submitVerdict = async (draft) => {
     setError('');
@@ -718,8 +751,28 @@ function CourtroomPanel({
                   <Text>{localDecisionNotice}</Text>
                 </SectionMessage>
               ) : null}
+              <Stack space="space.100">
+                <Label labelFor="existing-verdict-id">Existing Confluence page ID (optional)</Label>
+                <Textfield id="existing-verdict-id" value={existingVerdictId} isDisabled={saving || !!updatePreview}
+                  onChange={(event) => setExistingVerdictId(event.target.value)} />
+                <Button isDisabled={!syncConfluence || saving || !!updatePreview || !spaceKey || !existingVerdictId.trim() || !rationale.trim()}
+                  onClick={reviewVerdictUpdate}>Review update to existing page</Button>
+                {updatePreview ? (
+                  <SectionMessage appearance="warning" title="Confirm update to one existing page">
+                    <Text>{updatePreview.title} (page {updatePreview.pageId}, space {updatePreview.spaceKey}, version {updatePreview.version})</Text>
+                    <Text>Project: {updatePreview.projectKey}. Release: {updatePreview.releaseName}. Title, evidence, and Jira issues remain unchanged.</Text>
+                    <Text>Before: {updatePreview.before.verdict}; {updatePreview.before.targetDate}; {updatePreview.before.rationale}</Text>
+                    <Text>After: {updatePreview.after.verdict}; {updatePreview.after.targetDate}; {updatePreview.after.rationale}</Text>
+                    <Button onClick={() => setUpdatePreview(null)}>Cancel</Button>
+                    <Button appearance="primary" isDisabled={saving} onClick={confirmVerdictUpdate}>Confirm exact update</Button>
+                  </SectionMessage>
+                ) : null}
+              </Stack>
               {savedPage ? (
-                <SectionMessage appearance="success" title="Verdict synced to Confluence">
+                <SectionMessage
+                  appearance={savedPage.verified ? 'success' : 'warning'}
+                  title={savedPage.verified ? 'Verdict saved and verified' : 'Confluence accepted the save; readback not verified'}
+                >
                   {savedPage.pageUrl
                     ? <Link href={savedPage.pageUrl} openNewTab>{savedPage.title}</Link>
                     : <Text>{savedPage.title}</Text>}
@@ -902,11 +955,11 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
           </Text>
         </SectionMessage>
       ) : null}
-      <SectionMessage appearance="information" title="Sprint-aware & write-capable MCP tools">
+      <SectionMessage appearance="information" title="Configured MCP tools">
         <Text>
           Rovo MCP exposes check-release-readiness, get-historical-risks, get-priority-sprint-stories,
           and match-active-story (read-only), plus start-or-update-story (writes to Jira).
-          An admin must enable external access for this installation before IDE clients can connect.
+          External clients need site-admin exposure and their own Atlassian authorization. This list does not verify a live connection.
         </Text>
       </SectionMessage>
       {graph?.computedAt ? (
@@ -1083,14 +1136,16 @@ function Dashboard() {
       detail: `${blocker.summary} is ${blocker.daysLate} day(s) late and blocks ${blocker.blocks.join(', ')}.`,
       issueKey: blocker.key,
     })),
-    ...ghostFindings
-      .filter((finding) => finding.severity === 'HIGH' || finding.severity === 'MEDIUM')
+    ...groupConfluenceEvidence(ghostFindings.filter((finding) =>
+      (finding.severity === 'HIGH' || finding.severity === 'MEDIUM')
+        && !(verdict.status === 'saved' && verdict.url
+          && sourceIdentity(finding) === sourceIdentity({ source: 'VERDICT', url: verdict.url }))))
       .map((finding) => ({
-        id: `ghost-${sourceIdentity(finding)}`,
+        id: `ghost-${finding.evidenceGroup}`,
         module: 'ghost',
         priority: finding.severity === 'HIGH' ? 3 : 2,
         title: `Historical ${finding.severity.toLowerCase()} risk: ${finding.title}`,
-        detail: `${finding.issueKey}: ${finding.snippet}`,
+        detail: `${finding.issueKey}: ${finding.snippet}${finding.evidenceCopies.length ? ` (${finding.evidenceCopies.length + 1} source pages with this title)` : ''}`,
         issueKey: finding.issueKey,
       })),
     ...(verdict.status === 'saved' ? [{

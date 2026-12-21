@@ -101,8 +101,12 @@ export function blastCountLabels(findings) {
     lateBlockers: countLabel(findings?.activeBlockers?.length || 0, 'late blocker'),
     impacted: countLabel(findings?.blockedItems?.length || 0, 'impacted issue'),
     buffered: buffered ? countLabel(buffered, 'buffer-absorbed issue') : '',
-    owners: countLabel(findings?.affectedOwners?.length || 0, 'affected owner'),
+    owners: countLabel(assignedBlastOwners(findings?.affectedOwners).length, 'affected owner'),
   };
+}
+
+export function assignedBlastOwners(affectedOwners = []) {
+  return affectedOwners.filter((owner) => owner.ownerId || owner.name !== 'Unassigned');
 }
 
 /** Join live Graph memberships to the displayed owners by account ID, never by name. */
@@ -113,4 +117,22 @@ export function affectedOwnerTeamLabels(affectedOwners = [], enrichedOwners = []
       .map((team) => team.name?.trim()).filter(Boolean))];
     return teams.length ? [{ ownerId: owner.ownerId, name: owner.name, teams }] : [];
   });
+}
+
+export function blastPlainHeadline(result, graph) {
+  const findings = result.findings;
+  const blockers = findings.activeBlockers.length;
+  const impacted = findings.blockedItems.length;
+  const buffered = findings.bufferedItems.length;
+  const uncertain = Boolean(result.cycles?.length || result.uncertainReleaseDate || graph.partial || graph.limited);
+  const scope = graph.fixVersion || graph.projectKey;
+  const summary = [
+    countLabel(blockers, 'overdue blocker'),
+    countLabel(impacted, 'impacted issue'),
+    countLabel(buffered, 'buffer-absorbed issue'),
+  ].join(' · ');
+  const next = uncertain ? 'The projected ship date cannot be confirmed from this dependency data.'
+    : findings.impliedReleaseDate ? 'Projected ship date: ' + findings.impliedReleaseDate + '.'
+      : 'No projected ship date is available.';
+  return scope + ': ' + summary + '. ' + next;
 }

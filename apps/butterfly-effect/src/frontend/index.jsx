@@ -5,23 +5,25 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
+import { displayState, summarizeBlastPresentation } from '../blast-radius/presentation.mjs';
 import { defaultVersion } from '../blast-radius/jira-data.mjs';
 const cardBase = { padding: 'space.150', borderWidth: 'border.width', borderRadius: 'border.radius.100' };
 const card = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border' });
 const lateCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.danger' });
 const impactedCard = xcss({ ...cardBase, borderStyle: 'solid', borderColor: 'color.border.warning' });
 const simulatedCard = xcss({ ...cardBase, borderStyle: 'dashed', borderColor: 'color.border.information' });
-const byState = { late: lateCard, impacted: impactedCard, neutral: card };
-const states = { late: 'removed', impacted: 'moved', neutral: 'default' };
-const changeLabel = (item) => item.done ? 'Done'
+const byState = { late: lateCard, impacted: impactedCard, buffered: impactedCard, neutral: card };
+const states = { late: 'removed', impacted: 'moved', buffered: 'moved', neutral: 'default' };
+const changeLabel = (item, uncertain) => item.done ? 'Done'
   : item.state === 'late' ? item.simulated ? `Simulated +${item.simulated} days` : `${item.daysLate} days late`
     : item.state === 'impacted' ? (item.impactedDate ? `Impacted: ${item.impactedDate}` : 'Blocked: no date')
-      : item.absorbedSlack ? `${item.absorbedSlack} days of delay absorbed` : 'No projected delay';
-function IssueCard({ issue, baseline, critical, inspect, siteUrl }) {
-  const changed = baseline && (baseline.state !== issue.state || baseline.impactedDate !== issue.impactedDate);
+      : item.absorbedSlack ? `${item.absorbedSlack} days of delay absorbed` : uncertain ? 'No delay found in visible links' : 'No projected delay';
+function IssueCard({ issue, baseline, critical, inspect, siteUrl, uncertain }) {
+  const state = displayState(issue);
+  const changed = baseline && (displayState(baseline) !== state || baseline.impactedDate !== issue.impactedDate);
   return (
     <Box
-      xcss={changed ? simulatedCard : byState[issue.state]}
+      xcss={changed ? simulatedCard : byState[state]}
       role="article"
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter') inspect(issue.key); }}
@@ -29,7 +31,7 @@ function IssueCard({ issue, baseline, critical, inspect, siteUrl }) {
       <Stack space="space.075">
         <Link href={`${siteUrl}/browse/${encodeURIComponent(issue.key)}`} openNewTab>{issue.key} Â· {issue.summary}</Link>
         <Inline space="space.100" shouldWrap>
-          <Lozenge appearance={states[issue.state]}>{changeLabel(issue)}</Lozenge>
+          <Lozenge appearance={states[state]}>{changeLabel(issue, uncertain)}</Lozenge>
           {changed ? <Lozenge appearance="new">Simulated change</Lozenge> : null}
           {critical ? <Lozenge appearance="inprogress">Critical chain</Lozenge> : null}
         </Inline>
@@ -114,19 +116,22 @@ function BlastRadius() {
     [data, simKey, simDays, validSlip]);
   const baseByKey = useMemo(() => new Map((live?.items ?? []).map((issue) => [issue.key, issue])), [live]);
   const shown = sim ?? live;
+  const summary = shown ? summarizeBlastPresentation(data, shown) : null;
+  const liveSummary = sim ? summarizeBlastPresentation(data, live) : null;
   const issueDetails = shown?.items.find((issue) => issue.key === detail);
   const groups = [...new Set((shown?.items ?? []).flatMap((issue) => issue.groups))].sort();
   const filtered = (shown?.items ?? []).filter((issue) => (!group || issue.groups.includes(group))
-    && (!hideNeutral || issue.state !== 'neutral'));
+    && (!hideNeutral || displayState(issue) !== 'neutral'));
   const levels = [...new Set(filtered.map((issue) => issue.level))].sort((a, b) => a - b);
   const visibleLevels = levels.slice(offset, offset + stepsPerView);
-  const affectedKeys = new Set(shown?.findings.blockedItems.map((issue) => issue.key) ?? []);
+  const affectedKeys = new Set(summary ? [...summary.impacted, ...summary.buffered].map((issue) => issue.key) : []);
   const affectedGroups = [...new Set((shown?.items ?? [])
     .filter((issue) => affectedKeys.has(issue.key)).flatMap((issue) => issue.groups))].sort();
   const pageStart = Math.floor(offset / 30) * 30;
   const renderIssue = (issue) => (
     <IssueCard key={issue.key} issue={issue} baseline={sim ? baseByKey.get(issue.key) : null}
-      critical={shown.findings.criticalChain.includes(issue.key)} inspect={setDetail} siteUrl={data.siteUrl} />
+      critical={!summary.dateUncertain && shown.findings.criticalChain.includes(issue.key)}
+      inspect={setDetail} siteUrl={data.siteUrl} uncertain={summary.dateUncertain} />
   );
   return (
     <Stack space="space.200">
@@ -159,16 +164,18 @@ function BlastRadius() {
                   <Text>{data.limited ? 'The linked-issue limit was reached. Narrow the selection to see more of its dependency chain.' : 'A linked issue request failed. Refresh before using this for a release decision.'}</Text>
                 </SectionMessage> : null}
                 {shown.cycles.length ? <SectionMessage appearance="warning" title="Dependency cycle detected">
-                  <Text>{shown.cycles.map((path) => path.join(' -> ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
+                  <Text>{shown.cycles.map((path) => path.join(' -> ')).join('; ')}. Correct the mistaken blocker links in Jira, then refresh. A release date cannot be trusted while a cycle remains.</Text>
                 </SectionMessage> : null}
                 <Inline space="space.150" shouldWrap>
-                  <Lozenge appearance="removed">{shown.findings.activeBlockers.length} late blockers</Lozenge>
-                  <Lozenge appearance="moved">{shown.findings.blockedItems.length} impacted issues</Lozenge>
-                  <Lozenge>{shown.findings.affectedOwners.length} affected owners</Lozenge>
-                  <Text>Earliest safe release date: {shown.findings.impliedReleaseDate ?? 'No date'}
-                    {shown.uncertainReleaseDate || data.partial || data.limited || shown.cycles.length ? ' (incomplete evidence)' : ''}</Text>
+                  <Lozenge appearance="removed">{summary.late.length} {sim ? 'late or simulated issues' : 'late issues'}</Lozenge>
+                  <Lozenge appearance="removed">{shown.findings.activeBlockers.length} blockers</Lozenge>
+                  <Lozenge appearance="moved">{summary.impacted.length} impacted issues</Lozenge>
+                  <Lozenge appearance="moved">{summary.buffered.length} buffered issues</Lozenge>
+                  <Lozenge>{summary.owners.length} affected owners</Lozenge>
+                  <Text>Projected release date: {summary.dateUncertain ? 'Not enough reliable dependency data to set a date' : summary.projectedReleaseDate ?? 'No date'}</Text>
                 </Inline>
-                {shown.findings.affectedOwners.length ? <Text>Affected: {shown.findings.affectedOwners.map(({ name, ticketKeys }) => `${name} (${ticketKeys.join(', ')})`).join(' Â· ')}</Text> : null}
+                {summary.owners.length ? <Text>Affected: {summary.owners.map(({ name, ticketKeys }) => `${name} (${ticketKeys.join(', ')})`).join(' Â· ')}</Text> : null}
+                {summary.unassigned ? <Text>{summary.unassigned} affected issues are unassigned.</Text> : null}
                 {affectedGroups.length ? <Text>Affected components or labels: {affectedGroups.join(', ')}</Text> : null}
                 <Inline space="space.150" alignBlock="end" shouldWrap>
                   <Stack space="space.050">
@@ -191,7 +198,7 @@ function BlastRadius() {
                 </Inline>
                 {simKey && !validSlip ? <Text>Enter a whole number from 0 to 60.</Text> : null}
                 {sim ? <SectionMessage appearance="information" title={`Simulation: ${simKey} +${simDays} days`}>
-                  <Text>Jira has not changed. Live projected release: {live.findings.impliedReleaseDate ?? 'No date'}.</Text>
+                  <Text>Jira has not changed. Live baseline: {liveSummary.impacted.length} impacted, {liveSummary.buffered.length} buffered. Live projected release: {liveSummary.dateUncertain ? 'Not enough reliable dependency data to set a date' : liveSummary.projectedReleaseDate ?? 'No date'}.</Text>
                 </SectionMessage> : null}
                 <Inline space="space.150" alignBlock="end" shouldWrap>
                   <ButtonGroup>

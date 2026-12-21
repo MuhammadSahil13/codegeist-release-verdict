@@ -1,20 +1,15 @@
 import { listBlastRadiusVersions, loadBlastRadius } from '../blast-radius/forge-adapter';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import { collectHistoricalRisks } from './history';
-import { buildCourtroomCases } from './logic.mjs';
+import { buildCourtroomCases, isConfirmedVerdict } from './logic.mjs';
 import { publishVerdict } from './confluence';
 
 const isProjectKey = (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/i.test(value);
-const isVersionId = (value) => typeof value === 'string' && /^\d+$/.test(value);
+const isVersionId = (value) => typeof value === 'string' && (value === '' || /^\d+$/.test(value));
 
 export async function loadCourtroomSnapshot({ projectKey, versionId, siteUrl = '', timeZone }) {
   if (!isProjectKey(projectKey)) throw new Error('Enter a valid Jira project key.');
-  if (!isVersionId(versionId)) throw new Error('Select a Jira fix version.');
-
-  const versions = await listBlastRadiusVersions(projectKey);
-  if (!versions.some((version) => version.id === versionId)) {
-    throw new Error('That fix version is not available in the selected Jira project.');
-  }
+  if (!isVersionId(versionId)) throw new Error('Select a valid Jira fix version.');
 
   const graph = await loadBlastRadius({ projectKey, versionId, siteUrl, timeZone });
   const blast = computeBlastRadius(graph);
@@ -23,7 +18,8 @@ export async function loadCourtroomSnapshot({ projectKey, versionId, siteUrl = '
   return { ...snapshot, cases: buildCourtroomCases(snapshot) };
 }
 
-export async function saveCourtroomVerdict({ projectKey, versionId, siteUrl, timeZone, ...decision }) {
+export async function saveCourtroomVerdict({ projectKey, versionId, siteUrl, timeZone, confirmed, ...decision }) {
+  if (!isConfirmedVerdict(confirmed)) throw new Error('Review the exact verdict before saving it.');
   const snapshot = await loadCourtroomSnapshot({ projectKey, versionId, siteUrl, timeZone });
   return publishVerdict({ snapshot, siteUrl, ...decision });
 }
@@ -44,8 +40,7 @@ export async function getReleaseBrief(request) {
       keywords: snapshot.history.keywords,
       jiraQuery: snapshot.history.jiraQuery,
       historicalFindings: [
-        ...snapshot.history.jiraFindings,
-        ...snapshot.history.confluenceFindings,
+        ...snapshot.cases.historicalFindings,
       ],
       confluenceStatus: snapshot.history.confluenceStatus,
     };

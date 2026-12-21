@@ -200,7 +200,7 @@ export function computeBlastRadius(input, simulation) {
   const owners = new Map();
   const unassignedTicketKeys = [];
   for (const item of items.filter((issue) => issue.state !== 'neutral')) {
-    // "Unassigned" is not a person, so it must not inflate the owner count.
+    // Collect the SPEC escalation separately from real owners.
     if (!item.ownerId && item.assignee === 'Unassigned') {
       unassignedTicketKeys.push(item.key);
       continue;
@@ -227,7 +227,8 @@ export function computeBlastRadius(input, simulation) {
         ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, impactedDate, blockedBy })),
       bufferedItems: buffered.map(({ key, summary, assignee, plannedDate, absorbedSlack, compressedWindow }) =>
         ({ key, summary, assignee: assignee === 'Unassigned' ? null : assignee, plannedDate, absorbedSlack, compressedWindow })),
-      affectedOwners: Array.from(owners.values()),
+      affectedOwners: [...owners.values(), ...(unassignedTicketKeys.length
+        ? [{ name: 'Unassigned', ticketKeys: unassignedTicketKeys }] : [])],
       unassignedTicketKeys,
       cascadeKeys: [...cascadeKeys],
       impliedReleaseDate: date(knownDate),

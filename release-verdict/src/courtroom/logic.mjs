@@ -247,3 +247,9 @@ export function historicalFindingsForCourtroom(contract) {
     sourceErrors,
   };
 }
+
+export function matchesPublishedVerdict(saved, { id, spaceId, title, body }) {
+  return Boolean(saved && String(saved.id) === String(id)
+    && String(saved.spaceId) === String(spaceId) && saved.title === title
+    && saved.status === 'current' && saved.body?.storage?.value === body);
+}

@@ -26,3 +26,15 @@ test('the feed cites the strongest match once and keeps distinct Confluence page
   assert.equal(out[0].severity, 'HIGH');
   assert.equal(out[1].id, 124);
 });
+
+test('same-titled Confluence pages share a card but keep both links and the true link count', () => {
+  const one = { id: '56', source: 'CONFLUENCE', title: ' March  incident ', url: '/wiki/spaces/SD/pages/56/Incident', severity: 'MEDIUM' };
+  const two = { id: '57', source: 'CONFLUENCE', title: 'march incident', url: '/wiki/spaces/~123/pages/57/Incident', severity: 'HIGH' };
+  const issue = { id: 'KAN-4', source: 'JIRA', title: 'march incident', url: '/browse/KAN-4' };
+  const result = ticketEvidence([one, two, issue]);
+  assert.equal(result.groups.length, 2);
+  assert.equal(result.count, 3);
+  assert.equal(result.groups[0].url, two.url);
+  assert.deepEqual(result.groups[0].evidenceCopies.map((item) => item.url), [one.url]);
+  assert.equal(result.groups[1].url, issue.url);
+});

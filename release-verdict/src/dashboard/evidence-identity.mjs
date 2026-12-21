@@ -1,1 +1,1 @@
-export { sourceIdentity, uniqueReleaseFindings } from '@codegeist/ghost-core/labels';
+export { evidenceSpaceLabel, groupConfluenceEvidence, sourceIdentity, uniqueReleaseFindings } from '@codegeist/ghost-core/labels';

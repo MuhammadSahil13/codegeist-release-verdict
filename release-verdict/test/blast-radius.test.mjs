@@ -102,8 +102,9 @@ test('T7: an undated, unassigned dependent is amber and not given a fake due dat
   assert.equal(node(r, 'APP-2').state, 'impacted');
   assert.equal(node(r, 'APP-2').impactedDate, null);
   assert.ok(r.uncertainReleaseDate);
-  // Unassigned is not a person: it is reported separately, never as an owner.
-  assert.ok(!r.findings.affectedOwners.some((owner) => owner.name === 'Unassigned'));
+  // The SPEC sentinel is an escalation entry, not a real owner.
+  assert.deepEqual(r.findings.affectedOwners.find((owner) => owner.name === 'Unassigned'),
+    { name: 'Unassigned', ticketKeys: ['APP-2'] });
   assert.deepEqual(r.findings.unassignedTicketKeys, ['APP-2']);
   assert.equal(r.findings.blockedItems.find(({ key }) => key === 'APP-2').assignee, null);
 });
@@ -177,4 +178,27 @@ test('live normalization factors Jira time estimates into impacted dates and sim
   assert.equal(node(computeBlastRadius(graph), 'APP-2').impactedDate, '2026-12-22');
   assert.equal(node(computeBlastRadius(graph, { key: 'APP-1', days: 3 }), 'APP-2').impactedDate, '2026-12-25');
   assert.equal(computeBlastRadius(graph).findings.fixVersion, '');
+});
+
+test('T3: a fresh Jira read clears the cascade after the blocker is resolved', async () => {
+  let resolved = false;
+  const request = async (action) => {
+    assert.equal(action, 'search');
+    return { issues: [
+      { key: 'APP-1', fields: { duedate: '2026-12-14', issuelinks: [outward('APP-2')],
+        status: { statusCategory: { key: resolved ? 'done' : 'indeterminate' } } } },
+      { key: 'APP-2', fields: { duedate: '2026-12-16', timeestimate: 86400,
+        issuelinks: [inward('APP-1')] } },
+    ] };
+  };
+  const args = { projectKey: 'APP', now: new Date('2026-12-16T12:00:00Z') };
+  const live = computeBlastRadius(await readGraph(request, args));
+  assert.equal(node(live, 'APP-1').daysLate, 2);
+  assert.equal(node(live, 'APP-2').impactedDate, '2026-12-19');
+  resolved = true;
+  const refreshed = computeBlastRadius(await readGraph(request, args));
+  assert.deepEqual(refreshed.findings.activeBlockers, []);
+  assert.deepEqual(refreshed.findings.blockedItems, []);
+  assert.equal(node(refreshed, 'APP-1').state, 'neutral');
+  assert.equal(node(refreshed, 'APP-2').state, 'neutral');
 });
