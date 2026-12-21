@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { computeBlastRadius } from './graph.mjs';
-import { readGraph, readVersions } from './jira-data.mjs';
+import { boundedJiraReader, readGraph, readVersions, withReadDeadline } from './jira-data.mjs';
 import { enrichAffectedOwnersWithTeams } from '../teamwork-graph.mjs';
 
 async function jira(action, params) {
@@ -16,8 +16,10 @@ async function jira(action, params) {
   return res.json();
 }
 
-export function listBlastRadiusVersions(projectKey) {
-  return readVersions(jira, projectKey);
+const dashboardJiraBudget = { milliseconds: 15000, maxRequests: 16 };
+
+export function listBlastRadiusVersions(projectKey, { dashboard = false } = {}) {
+  return readVersions(dashboard ? boundedJiraReader(jira, dashboardJiraBudget) : jira, projectKey);
 }
 
 export async function loadBlastRadius({
@@ -26,13 +28,22 @@ export async function loadBlastRadius({
   siteUrl,
   timeZone,
   includeTeamworkGraph = false,
+  dashboard = false,
 }) {
-  const versions = versionId ? await listBlastRadiusVersions(projectKey) : [];
-  const graph = await readGraph(jira, { projectKey, versionId, versions, siteUrl, timeZone });
+  const request = dashboard ? boundedJiraReader(jira, dashboardJiraBudget) : jira;
+  const versions = versionId ? await readVersions(request, projectKey) : [];
+  const graph = await readGraph(request, { projectKey, versionId, versions, siteUrl, timeZone });
   if (includeTeamworkGraph) {
     const affectedOwners = computeBlastRadius(graph).findings.affectedOwners;
-    const enrichment = await enrichAffectedOwnersWithTeams(affectedOwners.filter((owner) => owner.ownerId || owner.name !== 'Unassigned'));
-    graph.teamworkGraph = { ...enrichment.status, owners: enrichment.owners };
+    const owners = affectedOwners.filter((owner) => owner.ownerId || owner.name !== 'Unassigned');
+    const enrich = () => enrichAffectedOwnersWithTeams(owners);
+    if (dashboard && (graph.limited || owners.length > 12)) {
+      graph.teamworkGraph = { status: 'partial', failed: true, owners: [] };
+    } else {
+      const enrichment = dashboard ? await withReadDeadline(enrich, 3000).catch(() => null) : await enrich();
+      graph.teamworkGraph = enrichment ? { ...enrichment.status, owners: enrichment.owners }
+        : { status: 'partial', failed: true, owners: [] };
+    }
   }
   return graph;
 }

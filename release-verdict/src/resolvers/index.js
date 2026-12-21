@@ -53,7 +53,7 @@ resolver.define('saveMitigation', async (req) => {
 });
 
 resolver.define('listBlastRadiusVersions', ({ context, payload }) =>
-  listBlastRadiusVersions(payload?.projectKey || context?.extension?.project?.key));
+  listBlastRadiusVersions(payload?.projectKey || context?.extension?.project?.key, { dashboard: true }));
 
 resolver.define('loadBlastRadius', ({ context, payload }) => loadBlastRadius({
   projectKey: payload?.projectKey || context?.extension?.project?.key,
@@ -61,6 +61,7 @@ resolver.define('loadBlastRadius', ({ context, payload }) => loadBlastRadius({
   siteUrl: context?.siteUrl || '',
   timeZone: payload?.timeZone,
   includeTeamworkGraph: true,
+  dashboard: true,
 }));
 
 resolver.define('getBlastRadiusFindings', ({ context, payload }) =>

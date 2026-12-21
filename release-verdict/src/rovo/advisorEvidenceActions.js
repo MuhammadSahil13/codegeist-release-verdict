@@ -1,17 +1,28 @@
 import api, { route } from '@forge/api';
-import { loadBlastRadius } from '../blast-radius/forge-adapter';
+import { listBlastRadiusVersions, loadBlastRadius } from '../blast-radius/forge-adapter';
 import { computeBlastRadius, rankStoriesByImpact } from '../blast-radius/graph.mjs';
 import { buildCourtroomCases, historicalFindingsForCourtroom } from '../courtroom/logic.mjs';
-import { listCourtroomVersions } from '../courtroom/service';
 import { collectReleaseHistoricalRisk, getSavedReleaseVerdict } from '../dashboard/service';
 import { historicalRiskBatchSize, prioritizeHistoricalIssueKeys } from '../dashboard/history.mjs';
-import { getHistoricalRisks } from '../mcp/service';
+import { scanGhostHistory } from '@codegeist/ghost-core';
 import { assignedBlastOwners, affectedOwnerTeamLabels } from '../dashboard/presentation.mjs';
 import { uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
 const inputOf = (payload) => payload?.payload || payload || {};
 const issueKeyPattern = /^[A-Z][A-Z0-9_]*-[1-9]\d*$/;
 const projectKeyPattern = /^[A-Z][A-Z0-9_]*$/;
+
+async function readWithin(milliseconds, read) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(read),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Read deadline reached.')), milliseconds); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function siteOrigin(payload) {
   try {
@@ -27,50 +38,66 @@ async function siteOrigin(payload) {
   }
 }
 
-async function snapshot(payload, context = {}) {
+function releaseScope(payload) {
   const input = inputOf(payload);
   const projectKey = String(input.projectKey || '').trim().toUpperCase();
   if (!projectKeyPattern.test(projectKey)) throw new Error('Choose a valid Jira project key.');
   const requested = String(input.fixVersion || '').trim();
-  const fixVersion = /^all project issues$/i.test(requested) ? '' : requested;
-  const versions = await listCourtroomVersions(projectKey);
+  return { projectKey, fixVersion: /^all project issues$/i.test(requested) ? '' : requested };
+}
+
+async function snapshot(payload, context = {}, { includeTeamworkGraph = false } = {}) {
+  const { projectKey, fixVersion } = releaseScope(payload);
   const version = fixVersion
-    ? versions.find((item) => item.name.toLowerCase() === fixVersion.toLowerCase())
+    ? (await readWithin(6500, () => listBlastRadiusVersions(projectKey))).find((item) => item.name.toLowerCase() === fixVersion.toLowerCase())
     : null;
   if (fixVersion && !version) throw new Error('That release was not found in the selected Jira project.');
-  const graph = await loadBlastRadius({ projectKey, versionId: version?.id || '', siteUrl: await siteOrigin({ ...payload, context: { ...payload?.context, ...context } }), includeTeamworkGraph: true });
+  const siteUrl = await readWithin(2500, () => siteOrigin({
+    ...payload, context: { ...payload?.context, ...context },
+  })).catch(() => '');
+  const graph = await loadBlastRadius({
+    projectKey, versionId: version?.id || '', siteUrl, includeTeamworkGraph, dashboard: true,
+  });
   const blast = computeBlastRadius(graph);
   const selection = graph.nodes.filter((issue) => issue.inRelease);
-  return { graph, blast, selection, version, versions, projectKey };
+  return { graph, blast, selection, version, projectKey };
 }
 const issueLink = (siteUrl, key) => (siteUrl || '') + '/browse/' + encodeURIComponent(key);
 const graphWarnings = ({ graph, blast }) => [
-  ...(graph.partial || graph.limited ? ['Some linked Jira issues could not be accessed.'] : []),
+  ...(graph.budgetLimited ? ['The Jira dependency scan reached its time limit. Counts reflect only retrieved issues.']
+    : graph.partial || graph.limited ? ['Some linked Jira issues could not be accessed.'] : []),
   ...(blast.cycles.length ? ['A dependency loop makes the release date uncertain.'] : []),
   ...(blast.uncertainReleaseDate && !blast.cycles.length ? ['Some dependent work has no usable date.'] : []),
 ];
 const fail = (message) => ({ status: 'unavailable', message });
 
-export async function getReleaseContextAction(payload = {}, context = {}) {
+export async function getReleaseContextAction(payload = {}) {
+  let scope;
+  try { scope = releaseScope(payload); }
+  catch { return fail('Choose a valid Jira project key.'); }
+  const { projectKey, fixVersion } = scope;
   try {
-    const data = await snapshot(payload, context);
-    const { graph, selection, version, versions, projectKey } = data;
+    const versions = await readWithin(6500, () => listBlastRadiusVersions(projectKey));
+    const availableReleases = versions.map(({ name, released }) => ({ name, released }));
+    const version = fixVersion && versions.find((item) => item.name.toLowerCase() === fixVersion.toLowerCase());
+    if (fixVersion && !version) {
+      return { ...fail('That release was not found in the selected Jira project.'), projectKey, availableReleases };
+    }
     return {
-      projectKey, release: version?.name || 'All project issues',
-      availableReleases: versions.map(({ name, released }) => ({ name, released })),
-      issueCount: selection.length, doneCount: selection.filter((issue) => issue.done).length,
-      viewedAt: graph.computedAt, partial: graphWarnings(data),
+      status: 'ready', projectKey, release: version?.name || 'All project issues',
+      availableReleases, issueCount: null, doneCount: null,
+      viewedAt: new Date().toISOString(), partial: ['This context lists visible releases only. Run Read Release Risk Summary for issue counts and release evidence.'],
       surfaces: ['Release Verdict Jira project page', 'Past Risk Check on work items', 'Courtroom verdicts in Confluence'],
       accessNote: 'This lists Release Verdict surfaces, not other installed Atlassian apps.',
     };
   } catch {
-    return fail('Could not read the Jira release context. Check the project and release and retry.');
+    return { ...fail('Could not list Jira releases for this project. Check project access in Jira and retry.'), projectKey };
   }
 }
 
 export async function getBlastRadiusAction(payload = {}, context = {}) {
   try {
-    const data = await snapshot(payload, context);
+    const data = await snapshot(payload, context, { includeTeamworkGraph: true });
     const { graph, blast, projectKey, version } = data;
     const input = inputOf(payload);
     const key = String(input.issueKey || '').trim().toUpperCase();
@@ -105,19 +132,70 @@ export async function getBlastRadiusAction(payload = {}, context = {}) {
   }
 }
 
+function sourceReadStatus(httpStatus) {
+  if (httpStatus === 401 || httpStatus === 403) return 'access-required';
+  if (httpStatus === 404) return 'not-visible';
+  if (httpStatus === 429) return 'rate-limited';
+  return 'unavailable';
+}
+
+function historyStatus(value) {
+  if (value === 'ok') return 'ok';
+  const httpStatus = /^unavailable \((?:HTTP )?(\d{3})\)$/.exec(value || '')?.[1];
+  return sourceReadStatus(Number(httpStatus));
+}
+
 export async function getPastRiskAction(payload = {}, context = {}) {
+  const key = String(inputOf(payload).issueKey || '').trim().toUpperCase();
+  if (!issueKeyPattern.test(key)) return fail('Enter a valid Jira work-item key.');
+  let record;
+  let issueRead = 'unavailable';
   try {
-    const key = String(inputOf(payload).issueKey || '').trim().toUpperCase();
-    if (!issueKeyPattern.test(key)) return fail('Enter a valid Jira work-item key.');
-    const result = await getHistoricalRisks(key, await siteOrigin({ ...payload, context: { ...payload?.context, ...context } }));
+    await readWithin(6000, async () => {
+      const response = await api.asUser().requestJira(
+        route`/rest/api/3/issue/${key}?fields=summary,status,project,description,labels,components,fixVersions`,
+        { headers: { Accept: 'application/json' } },
+      );
+      if (!response.ok) { issueRead = sourceReadStatus(response.status); return; }
+      const candidate = await response.json();
+      if (candidate?.key === key && typeof candidate.fields?.summary === 'string' && candidate.fields.summary.trim()) {
+        record = candidate;
+        issueRead = 'ok';
+      }
+    });
+  } catch (error) {
+    if (error?.code === 'NEEDS_AUTHENTICATION_ERR') issueRead = 'access-required';
+  }
+  if (issueRead !== 'ok' || !record) {
+    console.warn('rovo.past-risk.issue-read', { status: issueRead });
+    const message = issueRead === 'access-required' ? 'The Agent is not authorized to read this Jira issue. Check Jira authorization and project permissions.'
+      : issueRead === 'not-visible' ? 'This issue was not found or is not visible to the Agent.'
+        : issueRead === 'rate-limited' ? 'Jira is limiting requests. Wait a moment and retry.'
+          : 'The Agent could not verify this Jira issue. Retry from the work item.';
+    return { ...fail(message), issueRead };
+  }
+  const siteUrl = await readWithin(2500, () => siteOrigin({ ...payload, context: { ...payload?.context, ...context } })).catch(() => '');
+  const issue = { key, summary: record.fields.summary, status: record.fields.status?.name || null, url: issueLink(siteUrl, key) };
+  try {
+    const result = await readWithin(15000, () => scanGhostHistory(key, siteUrl, { api, route, issueData: record }));
+    const sources = { jiraHistory: historyStatus(result.jiraStatus), confluenceHistory: historyStatus(result.confluenceStatus) };
+    const scanComplete = Object.values(sources).every((status) => status === 'ok');
+    if (!scanComplete) console.warn('rovo.past-risk.history', sources);
     return {
-      issue: result.issue, riskLevel: result.riskLevel, scanComplete: result.jiraStatus === 'ok' && result.confluenceStatus === 'ok',
+      status: scanComplete ? 'ready' : 'partial', issueRead: 'ok', issue, sources,
+      riskLevel: scanComplete || result.riskLevel === 'HIGH' ? result.riskLevel : 'UNKNOWN', scanComplete,
       evidence: uniqueReleaseFindings([{ issueKey: key, findings: result.findings }]).map(({ title, url, source, severity, snippet }) =>
         ({ title, url, source, severity, snippet })),
-      note: 'Past matches are evidence to review, not proof that the same problem affects this ticket.',
+      note: scanComplete ? 'Past matches are evidence to review, not proof that the same problem affects this ticket.'
+        : 'The historical scan could not check every source. Do not interpret missing evidence as low risk.',
     };
   } catch {
-    return fail('Could not look up past risks for this Jira work item. Check access and retry.');
+    console.warn('rovo.past-risk.history', { status: 'unavailable' });
+    return {
+      status: 'partial', issueRead: 'ok', issue, riskLevel: 'UNKNOWN', scanComplete: false,
+      sources: { jiraHistory: 'unavailable', confluenceHistory: 'unavailable' }, evidence: [],
+      note: 'The Jira issue was verified, but historical evidence could not be checked. Retry from the issue’s Past Risk Check.',
+    };
   }
 }
 
@@ -127,12 +205,14 @@ async function releaseEvidence(payload, context) {
   const keys = selection.map(({ key }) => key);
   const priorityKeys = prioritizeHistoricalIssueKeys(keys, blast);
   const sampled = priorityKeys.slice(0, historicalRiskBatchSize);
-  const [sample, verdict] = await Promise.all([
-    collectReleaseHistoricalRisk(sampled, graph.siteUrl, {
+  const [sampleResult, verdictResult] = await Promise.allSettled([
+    readWithin(12500, () => collectReleaseHistoricalRisk(sampled, graph.siteUrl, {
       versionName: version?.name || '', excludedIssueKeys: keys,
-    }),
-    getSavedReleaseVerdict({ projectKey, fixVersion: version?.name || '', siteUrl: graph.siteUrl }),
+    })),
+    readWithin(12500, () => getSavedReleaseVerdict({ projectKey, fixVersion: version?.name || '', siteUrl: graph.siteUrl })),
   ]);
+  const sample = sampleResult.status === 'fulfilled' ? sampleResult.value : { status: 'unavailable', scannedCount: 0, scans: [] };
+  const verdict = verdictResult.status === 'fulfilled' ? verdictResult.value : { status: 'unavailable' };
   const full = sample.scannedCount === keys.length && sample.status !== 'partial'
     && sample.status !== 'unavailable';
   const history = historicalFindingsForCourtroom({
@@ -141,7 +221,8 @@ async function releaseEvidence(payload, context) {
   });
   const cases = buildCourtroomCases({ graph, blast, history });
   const partial = graphWarnings(data);
-  if (!full) partial.push('Past history checked ' + sample.scannedCount + ' of ' + keys.length + ' selected issues. Open Past Risks for the full scan.');
+  if (sampleResult.status === 'rejected') partial.push('The historical scan did not finish. Open Past Risks for the full scan.');
+  else if (!full) partial.push('Past history checked ' + sample.scannedCount + ' of ' + keys.length + ' retrieved issues. Open Past Risks for the full scan.');
   if (verdict.status === 'unavailable') partial.push('The saved Confluence verdict could not be checked.');
   return {
     projectKey, release: version?.name || 'All project issues',
@@ -153,7 +234,10 @@ async function releaseEvidence(payload, context) {
     impactedCount: blast.findings.blockedItems.length,
     bufferedCount: blast.findings.bufferedItems.length,
     shipEvidence: cases.shipCase, waitEvidence: cases.dontShipCase,
-    nextStep: cases.actionPlan.oneLineRecommendation, partial,
+    nextStep: partial.length
+      ? 'Review the missing evidence before making a ship decision.'
+      : cases.actionPlan.oneLineRecommendation,
+    partial,
     pastEvidence: uniqueReleaseFindings(sample.scans).slice(0, 6).map(({ title, source, severity, url }) => ({ title, source, severity, url })),
     savedVerdict: verdict.status === 'saved' ? { title: verdict.title, url: verdict.url } : { status: verdict.status },
   };

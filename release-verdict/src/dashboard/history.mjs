@@ -1,6 +1,11 @@
 import { buildHistoricalRiskContract } from '../contracts/historical-risk.mjs';
 
 export const historicalRiskBatchSize = 3;
+export const partialGraphHistoryLimit = 18;
+
+export function dashboardHistoricalIssueKeys(orderedKeys, graph) {
+  return graph?.budgetLimited ? orderedKeys.slice(0, partialGraphHistoryLimit) : orderedKeys;
+}
 
 const riskOrder = { LOW: 1, UNKNOWN: 1.5, MEDIUM: 2, HIGH: 3 };
 
@@ -30,6 +35,7 @@ export function historicalRiskReason(contract, error = '') {
 
 export function dependencyGraphWarning(graph) {
   if (!graph?.partial && !graph?.limited) return '';
+  if (graph.budgetLimited) return 'Only part of the Jira dependency graph loaded in time. Counts cover loaded issues only; select a narrower release or retry.';
   return graph.limited
     ? 'The Jira linked-issue limit was reached; narrow the selection to see more of its dependency chain.'
     : 'A linked Jira issue request failed; refresh before using this for a release decision.';
@@ -105,7 +111,7 @@ export async function scanHistoricalIssuesInBatches(issueKeys, {
   return records();
 }
 
-export function buildReleaseHistoryProgress(records, requestedCount, processedCount = records.length) {
+export function buildReleaseHistoryProgress(records, requestedCount, processedCount = records.length, { finished = false } = {}) {
   const results = records.map((record) => {
     if (record.error || !record.scan) {
       return {
@@ -135,7 +141,7 @@ export function buildReleaseHistoryProgress(records, requestedCount, processedCo
   const contract = buildHistoricalRiskContract(results, requestedCount);
   return {
     ...contract,
-    status: processedCount < requestedCount ? 'scanning' : contract.status,
+    status: processedCount < requestedCount && !finished ? 'scanning' : contract.status,
     processedCount,
   };
 }

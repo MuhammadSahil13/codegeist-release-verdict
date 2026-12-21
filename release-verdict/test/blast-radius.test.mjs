@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeBlastRadius } from '../src/blast-radius/graph.mjs';
-import { defaultVersion, readGraph, readVersions } from '../src/blast-radius/jira-data.mjs';
+import { boundedJiraReader, defaultVersion, readGraph, readVersions } from '../src/blast-radius/jira-data.mjs';
 
 const issue = (key, plannedDate, extra = {}) => ({
   key, summary: key, plannedDate, assignee: key, status: 'In progress',
@@ -201,4 +201,35 @@ test('T3: a fresh Jira read clears the cascade after the blocker is resolved', a
   assert.deepEqual(refreshed.findings.blockedItems, []);
   assert.equal(node(refreshed, 'APP-1').state, 'neutral');
   assert.equal(node(refreshed, 'APP-2').state, 'neutral');
+});
+
+test('bounded dashboard graph preserves base pages and labels incomplete coverage', async () => {
+  const calls = [];
+  const request = boundedJiraReader(async (action, args) => {
+    calls.push({ action, args });
+    return { issues: [raw('APP-1')], nextPageToken: 'more' };
+  }, { milliseconds: 1000, maxRequests: 1 });
+  const graph = await readGraph(request, { projectKey: 'APP' });
+  assert.equal(calls.length, 1);
+  assert.equal(graph.releaseCount, 1);
+  assert.equal(graph.limited, true);
+  assert.equal(graph.budgetLimited, true);
+  assert.equal(graph.baseLimited, true);
+});
+
+test('bounded dashboard graph retains authorized dependency edges and omits unread stubs', async () => {
+  const request = boundedJiraReader(async (_, { jql }) => jql.startsWith('project')
+    ? { issues: [raw('APP-1', [outward('EXT-1')])] }
+    : { issues: [raw('EXT-1', [outward('EXT-2')])] },
+  { milliseconds: 1000, maxRequests: 2 });
+  const graph = await readGraph(request, { projectKey: 'APP' });
+  assert.deepEqual(graph.nodes.map(({ key }) => key), ['APP-1', 'EXT-1']);
+  assert.deepEqual(graph.edges, [['APP-1', 'EXT-1']]);
+  assert.equal(graph.limited, true);
+  assert.equal(graph.baseLimited, false);
+});
+
+test('a first-page deadline rejects instead of returning a false empty graph', async () => {
+  const request = boundedJiraReader(() => new Promise(() => {}), { milliseconds: 10, maxRequests: 16 });
+  await assert.rejects(readGraph(request, { projectKey: 'APP' }), /read budget was reached/);
 });

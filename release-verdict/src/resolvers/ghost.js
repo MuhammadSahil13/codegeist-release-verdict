@@ -6,6 +6,7 @@ import {
 import { loadBlastRadius } from '../blast-radius/forge-adapter';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import { enrichGhostFindings } from '../teamwork-graph.mjs';
+import { enrichGhostWithinBudget } from './ghost-enrichment.mjs';
 
 function quoteJql(value) {
   const safeValue = String(value).replace(/[\u0000-\u001f\u007f]/g, ' ');
@@ -82,7 +83,7 @@ export async function scanGhostHistory(issueKey, siteUrl, options = {}) {
   const jiraFindings = data.findings.filter((finding) => finding.source === 'JIRA');
   const confluenceFindings = data.findings.filter((finding) => finding.source === 'CONFLUENCE');
   const [graph, blastImpact] = await Promise.all([
-    enrichGhostFindings({
+    enrichGhostWithinBudget({
       jiraFindings,
       confluenceFindings,
       cloudId: options.cloudId || '',
@@ -90,7 +91,7 @@ export async function scanGhostHistory(issueKey, siteUrl, options = {}) {
       excludedIssueKeys: options.excludedIssueKeys,
       currentIssueKey: issueKey,
       lookupAssignees: lookupIssueAssignees,
-    }),
+    }, enrichGhostFindings),
     options.includeBlastImpact ? computeTicketBlastImpact(issueKey, data.issue?.projectKey, siteUrl) : Promise.resolve(null),
   ]);
   const findings = [...graph.confluenceFindings, ...graph.jiraFindings].sort(findingOrder);

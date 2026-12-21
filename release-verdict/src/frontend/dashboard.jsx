@@ -23,6 +23,7 @@ import { invoke, view } from '@forge/bridge';
 import { computeBlastRadius } from '../blast-radius/graph.mjs';
 import {
   buildReleaseHistoryProgress,
+  dashboardHistoricalIssueKeys,
   evidenceStatus,
   historicalRiskReason,
   prioritizeHistoricalIssueKeys,
@@ -1027,12 +1028,14 @@ function Dashboard() {
       const previouslyCached = new Map(issueKeys
         .map((issueKey) => [issueKey, historyCache.current.get(cacheKey(issueKey))])
         .filter(([, result]) => reusableHistoryRecords([result]).length));
-      const orderedKeys = prioritizeHistoricalIssueKeys(issueKeys, currentBlast, previouslyCached);
+      const orderedKeys = dashboardHistoricalIssueKeys(
+        prioritizeHistoricalIssueKeys(issueKeys, currentBlast, previouslyCached), currentGraph,
+      );
       if (forceHistoryRefresh) {
         issueKeys.forEach((issueKey) => historyCache.current.delete(cacheKey(issueKey)));
       }
       const selectionCache = new Map(forceHistoryRefresh ? [] : previouslyCached);
-      const needsScan = forceHistoryRefresh || orderedKeys.some((issueKey) => !selectionCache.has(issueKey));
+      const needsScan = orderedKeys.some((issueKey) => !selectionCache.has(issueKey));
       setHistoricalRisk(buildReleaseHistoryProgress(
         [...selectionCache.values()], issueKeys.length, selectionCache.size,
       ));
@@ -1047,7 +1050,11 @@ function Dashboard() {
         title: '',
         url: '',
         lastModified: null,
-      }));
+      })).then((verdictResult) => {
+        if (requestId !== requestSequence.current) return;
+        setVerdict(verdictResult);
+        setVerdictLoading(false);
+      });
 
       const historyRecords = await scanHistoricalIssuesInBatches(orderedKeys, {
         cache: selectionCache,
@@ -1075,13 +1082,10 @@ function Dashboard() {
 
       if (requestId !== requestSequence.current) return;
       setHistoricalRisk(buildReleaseHistoryProgress(
-        historyRecords, issueKeys.length, historyRecords.length,
+        historyRecords, issueKeys.length, historyRecords.length, { finished: true },
       ));
       setHistoryLoading(false);
-      const verdictResult = await verdictRequest;
-      if (requestId !== requestSequence.current) return;
-      setVerdict(verdictResult);
-      setVerdictLoading(false);
+      await verdictRequest;
     } catch (requestError) {
       if (requestId === requestSequence.current) {
         setError('Could not load live Jira release data. Try again.');
@@ -1248,7 +1252,8 @@ function Dashboard() {
     butterfly: loading
       ? 'Loading live Jira data...'
       : blast
-        ? [counts.late, counts.blockers, counts.impacted, counts.buffered].filter(Boolean).join(' · ')
+        ? graph.limited || graph.partial ? 'Partial Jira data · open Blast for loaded results'
+          : [counts.late, counts.blockers, counts.impacted, counts.buffered].filter(Boolean).join(' · ')
         : 'Live Jira data unavailable',
     ghost: historicalStatus(historicalRisk, historyLoading, evidence),
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),

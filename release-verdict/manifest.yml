@@ -111,7 +111,7 @@ modules:
       name: Read Release Context
       function: getReleaseContextFn
       actionVerb: GET
-      description: Lists the visible Jira release selection, issue counts and Release Verdict surfaces.
+      description: Lists visible Jira releases and Release Verdict surfaces. It does not scan issues or infer release readiness.
       inputs:
         projectKey:
           title: Project Key
