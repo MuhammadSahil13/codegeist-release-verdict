@@ -1,52 +1,58 @@
 # Release Verdict
 
-Release Verdict is the integrated Forge app built for Codegeist 2026. Its Jira project page brings live dependency impact, Ghost historical risk, a Confluence-backed release decision, and judge tools into one home. On a Jira ticket, the integrated app shows one in-ticket Past Risk Check result.
+**Make the ship-or-delay call in Jira, with evidence you can open.** Release Verdict brings overdue blockers, related incidents, and the team's release decision into one project view. It was built for the Codegeist 2026 **Software Teams** category.
 
-## Repository layout
+![Release Verdict demo: live release risks, dependency blockers, and the Rovo Agent in Jira](docs/demo/release-verdict-demo.gif)
 
-- [`release-verdict/`](release-verdict/) is the integrated submission and the app judges should install.
-- [`apps/butterfly-effect/`](apps/butterfly-effect/), [`apps/ghost-of-projects-past/`](apps/ghost-of-projects-past/), and [`apps/ticket-courtroom/`](apps/ticket-courtroom/) are independent development apps with separate manifests and app IDs.
-- [`packages/contracts/`](packages/contracts/) contains shared TypeScript declarations for HistoricalRisk, Blast Radius, and Courtroom verdict payloads.
-- [`packages/ghost-core/`](packages/ghost-core/) is the shared Ghost matching and scan contract used by the integrated and standalone Ghost apps.
+## Judge walkthrough
 
-Judges should install the integrated `release-verdict/` app only. The standalone Ghost app is optional for development; installing it alongside the integrated app adds a second in-ticket result, so do not install both for the one-result ticket experience.
+Open a Jira project, then choose **Release Verdict** in the project navigation (check the overflow menu if needed). Use an existing release, or set up the sample scenario below. For the demo in this README, select **Shopping App v2.0** rather than **All project issues**.
 
-## What the integrated app does
+| Step | What to try | What to look for |
+| --- | --- | --- |
+| 1. Start on **Home** | Select the release and wait for the live results. | A shared release view with the recommendation, blockers, past risks, and verdict status. |
+| 2. Open **Blast** (Butterfly Effect) | Follow the overdue **Payment API** blocker to its linked work. Try a hypothetical slip. | The downstream impact and which dates absorb the delay. The simulation does not edit Jira. |
+| 3. Open **Past Risks** (Ghost) | Open **Add one-click payment** in Jira and expand **Past Risk Check** in the issue's Apps section. | One integrated result with source links to similar issues or Confluence incidents. A match is a warning to review, not proof of a repeat incident. |
+| 4. Open **Courtroom** | Compare the **Ship** and **Don't Ship** cases. | The evidence behind the recommendation. A human chooses the verdict. If you choose to save it, review the rationale and target space before confirming the Confluence write. |
+| 5. Open **Advisor** | Try **What is blocked?**. On a Rovo-enabled site, click **Open Release Verdict Agent** and ask “Which live Jira releases are visible for project PLAT?” Replace `PLAT` with your project key. | The in-app briefing is read-only. The separate Rovo Agent can use live release context; any supported write requires an explicit confirmation. |
 
-- Reads Jira issues and Blocks links as the viewing user, computes overdue blockers and downstream impact, and supports a browser-only what-if simulation.
-- Scans Jira and Confluence history for risk signals and displays source links and mitigation notes. Historical matches are evidence to review, not proof that the current work is affected.
-- Builds a two-sided release brief and saves the chosen verdict, rationale, and evidence snapshot to an accessible Confluence space.
-- Can seed a marked Shopping App v2.0 scenario of Jira issues, dependencies, and Confluence pages. It reuses existing records carrying its scenario markers.
-- Configures four read-only Rovo MCP tools (release readiness, past risks, sprint ranking, and story matching) and one Jira write tool (start or update a story).
+**Sample data on a fresh site.** Only use the seeder in a project and Confluence space designated for testing. In **Tools**, choose the space and click **Review sample scenario (Shopping App v2.0)**. Check the Jira project, space, and preview, then click **Confirm sample data** only if you want the writes. The scenario contains 20 linked Jira issues and three Confluence pages. Repeat runs reuse marked sample records. The app then reads those records from Jira and Confluence, not from a static demo screen.
 
-Teamwork Graph enrichment is implemented with current-user authorization and granular read scopes. It adds related Jira work items, linked Confluence pages/contributors, and affected teams where available; empty or failed lookups remain visibly partial while Jira/Confluence REST findings are retained. Release history scans all selected issues in bounded batches, shows progress, and caches per-issue results for the current selection; partial warnings appear only for failed scans or evidence sources. Jira has no app-supplied test or QA result data; the seeder creates sample records only when explicitly activated.
+## Setup and local checks
 
-## Judge demo
+- Use a Jira Cloud site with Confluence and an account that can read the project and space. Creating demo records or publishing a verdict requires write access. You'll need site administration rights for installation.
+- Install **only the integrated app** (`release-verdict/`) for the judge walkthrough. The standalone apps aren't prerequisites. Installing standalone Ghost alongside it can show a second Past Risk Check on an issue.
+- For the native Agent, use a **Rovo-enabled** site. [Forge demo development sites](https://developer.atlassian.com/platform/forge/provision-a-demo-development-site/) include Rovo. When a site doesn't expose Rovo Chat, the in-app **Advisor** briefing still works independently.
 
-1. Install the integrated `release-verdict/` app in Jira and Confluence using the supplied installation link.
-2. Open a Jira project and select the **Release Verdict** page.
-3. Use the release selector or choose **All project issues**. The home feed and module cards are calculated from the live data available to the viewer.
-4. Open **Blast** to inspect dependencies and simulate a slip; simulations do not edit Jira.
-5. Open **Ghost** to review Jira and Confluence findings on the selected release issues. Historical matches are evidence to review, not proof that the current work is affected. Open a ticket to see its in-ticket Past Risk Check.
-6. Open **Court** to choose a decision and save the evidence and rationale to a Confluence space.
-7. Open **Tools** to seed Shopping App v2.0 on a test project. The tool reuses marked issues/pages on repeat runs; it does not overwrite existing user content.
-8. External MCP access is disabled by default. A site or org administrator must enable it per installation in Atlassian Administration. Use the read-only readiness check first; do not enable or run Jira write tools without approval.
+For contributors with Forge access to this app, use Node.js 24 and the [Forge CLI](https://developer.atlassian.com/platform/forge/set-up-forge/). From the repository root:
 
-## Development
-
-Use Node.js 24 and the Forge CLI. Run commands from each app's own directory:
-
-```powershell
-Set-Location release-verdict
+```sh
+cd release-verdict
 npm ci --legacy-peer-deps
-npm run lint
 npm test
+npm run lint
+forge lint
 ```
 
-For the standalone apps, repeat lint and tests from each `apps/<app-name>/` folder. Deploy only to the Forge development environment unless production deployment is explicitly approved. The integrated app already has an app ID; do not register it again. A GitHub push does not deploy a Forge app.
+For a development installation only, use the already registered app ID in `manifest.yml`. Do not register it again. From the same directory:
 
-Read [AGENTS.md](AGENTS.md) and [REQUIREMENTS.md](REQUIREMENTS.md) before changing the monorepo. The integrated app's current behavior and limits are listed in the implementation status section of REQUIREMENTS.md.
+```sh
+forge deploy -e development
+forge install -e development --site YOUR-SITE.atlassian.net --product jira
+forge install -e development --site YOUR-SITE.atlassian.net --product confluence
+```
 
-## Codegeist
+If Forge requires new permissions for an existing development install, use `forge install --upgrade` with the same environment, site, and product flags and review the scope prompt. A GitHub push does not deploy the app. These contributor commands are not a production judge-install link.
 
-Deadline: December 22, 2026, 1:00 p.m. MST. See the [official rules](https://codegeist2026.devpost.com/rules). Do not claim capabilities that are not in the deployed integrated app.
+## What's verified and what to expect
+
+- **Verified in development:** Shopping App v2.0 displayed live Jira data; Ghost finished **20/20** issues, Blast identified **one overdue blocker**, and the Rovo Agent's release list matched Jira on a Forge demo site. Counts reflect that sample release at test time.
+- **Partial results are explicit.** Large releases or whole-project scans can return incomplete results. Use the displayed scan count and source status, and narrow the selection rather than reading a partial count as a release verdict. Teamwork Graph enriches team and related work information where available; a missing team lookup does not make a Jira assignee disappear. The app does not ingest CI or QA results.
+- **Writes and optional MCP:** The read-only demo does not publish a Courtroom verdict or run external MCP. Courtroom provides a review step before publishing to Confluence. The manifest configures four read-only MCP tools and one confirmation-gated Jira write tool. External MCP requires admin exposure and client authorization; it isn't required for this walkthrough.
+
+## Repository map
+
+- [`release-verdict/`](release-verdict/) — integrated Forge app, manifest, tests, and [technical notes](release-verdict/README.md).
+- [`apps/`](apps/) — standalone development apps for Butterfly Effect, Ghost of Projects Past, and Ticket Courtroom.
+- [`packages/contracts/`](packages/contracts/) and [`packages/ghost-core/`](packages/ghost-core/) — shared data contracts and historical risk matching.
+- [Requirements and implementation status](REQUIREMENTS.md) · [Contributor instructions](AGENTS.md) · [Codegeist 2026 rules](https://codegeist2026.devpost.com/rules).
