@@ -8,6 +8,7 @@ import {
   historicalFindingsForCourtroom,
   normalizeVersionId,
   normalizeVerdictTarget,
+  reviewedVerdictScope,
   validSpaceKey,
 } from '../src/courtroom/logic.mjs';
 
@@ -160,6 +161,7 @@ test('new verdict record uses one live snapshot for decision, counts, rationale 
     key: `PLAT-${index + 1}`, summary: `Release story ${index + 1}`, inRelease: true, done: false,
   }));
   const snapshot = {
+    versionId: '10123',
     graph: {
       projectKey: 'PLAT', fixVersion: 'Shopping App v2.0',
       nodes: [...releaseNodes, {
@@ -196,6 +198,15 @@ test('new verdict record uses one live snapshot for decision, counts, rationale 
   assert.match(record.issues.find((issue) => issue.key === 'PLAT-33510').scope, /Outside selected release; active blocker/);
   assert.match(record.issues.find((issue) => issue.key === 'PLAT-33511').scope, /Excluded from selected release list/);
   assert.doesNotThrow(() => assertReviewedVerdictSnapshot(record, record));
+  assert.equal(record.versionId, '10123');
+  assert.deepEqual(reviewedVerdictScope(record, 'PLAT', '10123'), { projectKey: 'PLAT', versionId: '10123' });
+  assert.throws(() => reviewedVerdictScope(record, 'PLAT', undefined), /fresh verdict/);
+  assert.throws(() => reviewedVerdictScope(record, 'PLAT', ''), /release changed/);
+  assert.throws(() => reviewedVerdictScope(record, 'OTHER', '10123'), /release changed/);
+  const otherId = buildVerdictSnapshotRecord({ ...snapshot, versionId: '10124' }, {
+    spaceKey: 'SD', targetDate: 'Delay to Monday', rationale: 'Waiting for owners to confirm.',
+  });
+  assert.throws(() => assertReviewedVerdictSnapshot(record, otherId), /changed/);
 
   const changedEvidence = { ...snapshot, history: { ...snapshot.history, jiraFindings: [
     { ...snapshot.history.jiraFindings[0], snippet: 'New details despite unchanged counts' },

@@ -7,6 +7,7 @@ import {
   buildCourtroomCases,
   historicalFindingsForCourtroom,
   normalizeVersionId,
+  reviewedVerdictScope,
 } from './logic.mjs';
 import { listCourtroomSpaces, publishVerdict } from './confluence';
 
@@ -42,7 +43,7 @@ export async function loadCourtroomSnapshot({
   });
   const blast = computeBlastRadius(graph);
   const history = historicalFindingsForCourtroom(historicalRisk, graph.nodes.filter((issue) => issue.inRelease).map(({ key }) => key));
-  const snapshot = { graph, blast, history, historicalRisk };
+  const snapshot = { graph, blast, history, historicalRisk, versionId: selectedVersionId };
   return { ...snapshot, cases: buildCourtroomCases(snapshot) };
 }
 
@@ -109,10 +110,8 @@ export async function saveCourtroomVerdict({
   historicalRisk,
 }) {
   if (confirmed !== true) throw new Error('Confirm the exact Confluence verdict before saving.');
-  if (!preview || preview.contract !== 'ReleaseVerdictSnapshot/v1') {
-    throw new Error('Review a fresh live verdict preview before saving.');
-  }
-  const snapshot = await currentVerdictSnapshot({ projectKey, versionId, siteUrl, timeZone, historicalRisk });
+  const scope = reviewedVerdictScope(preview, projectKey, versionId);
+  const snapshot = await currentVerdictSnapshot({ ...scope, siteUrl, timeZone, historicalRisk });
   const current = buildVerdictSnapshotRecord(snapshot, {
     verdict: preview.decision?.value,
     targetDate: preview.targetDate,

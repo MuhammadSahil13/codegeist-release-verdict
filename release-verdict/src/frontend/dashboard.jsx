@@ -30,7 +30,7 @@ import {
   reusableHistoryRecords,
   scanHistoricalIssuesInBatches,
 } from '../dashboard/history.mjs';
-import { historicalFindingsForCourtroom, buildCourtroomCases, preferredCourtroomSpaceKey } from '../courtroom/logic.mjs';
+import { historicalFindingsForCourtroom, buildCourtroomCases, preferredCourtroomSpaceKey, reviewedVerdictScope } from '../courtroom/logic.mjs';
 import { courtroomRiskBadge } from '../dashboard/risk.mjs';
 import {
   blastCountLabels,
@@ -533,7 +533,7 @@ function CourtroomPanel({
           `Decision: ${preview.decision.label}${preview.decision.overridesRecommendation ? ' (reviewed override)' : ''}`,
           `Target date or conditions: ${preview.targetDate}`,
           `Rationale: ${preview.rationale}`,
-          `Snapshot: ${preview.counts.doneCount}/${preview.counts.releaseCount} Done; ${preview.counts.blockerCount} active blockers; ${preview.counts.highRiskCount} high-risk historical matches.`,
+          `Snapshot: ${preview.counts.doneCount}/${preview.counts.releaseCount} Done; ${countLabel(preview.counts.blockerCount, 'active blocker')}; ${countLabel(preview.counts.highRiskCount, 'high-risk historical match', 'high-risk historical matches')}.`,
           `Dependency impact: ${preview.impactSummary}`,
           ...preview.issues.filter((issue) => issue.linkable).map((issue) => `${issue.key}: ${issue.scope}`),
           `Excluded blocker keys: ${preview.issues.filter((issue) => !issue.linkable).map(({ key }) => key).join(', ') || 'None'}`,
@@ -552,7 +552,9 @@ function CourtroomPanel({
     setSavedPage(null);
     setSaving(true);
     try {
+      const scope = reviewedVerdictScope(preview, projectKey, versionId);
       const result = await invoke('saveCourtroomVerdict', {
+        ...scope,
         preview,
         historicalRisk,
         confirmed: true,
@@ -563,7 +565,14 @@ function CourtroomPanel({
       const verified = verifiedVerdictState(result);
       if (verified) onVerdictSaved(verified);
     } catch (saveError) {
-      setError('The verdict was not verified. Check the target Confluence space for an existing page before retrying, and make sure you can create pages there.');
+      const detail = saveError?.message || '';
+      if (/^The Jira project or release changed\.|^The live release selection changed\b|^The live verdict evidence or reviewed decision changed\b|^Review a fresh verdict\b/.test(detail)) {
+        setError(detail);
+      } else if (/^Could not save the verdict page \(HTTP (?:401|403)\)\.$/.test(detail)) {
+        setError('Confluence refused to create the verdict. Ask a space admin to check your permission to create pages in the selected space.');
+      } else {
+        setError('The verdict was not verified. Check the target space for an existing page before retrying.');
+      }
     } finally {
       setSaving(false);
     }

@@ -107,6 +107,7 @@ export function verdictSnapshotIssues(snapshot, cases = snapshot?.cases) {
 function recordFingerprintInput(record) {
   return {
     projectKey: record.projectKey,
+    versionId: record.versionId,
     fixVersion: record.fixVersion,
     spaceKey: record.spaceKey,
     decision: record.decision,
@@ -157,6 +158,7 @@ export function buildVerdictSnapshotRecord(snapshot, input = {}) {
   const record = {
     contract: 'ReleaseVerdictSnapshot/v1',
     projectKey: cases.projectKey,
+    versionId: normalizeVersionId(snapshot.versionId),
     fixVersion: cases.fixVersion,
     spaceKey,
     decision: {
@@ -397,6 +399,19 @@ export function normalizeVersionId(value) {
   const versionId = String(value);
   if (!/^\d+$/.test(versionId)) throw new Error('Select a valid Jira release.');
   return versionId;
+}
+
+export function reviewedVerdictScope(preview, projectKey, versionId) {
+  if (preview?.contract !== 'ReleaseVerdictSnapshot/v1'
+    || typeof preview.versionId !== 'string' || typeof versionId !== 'string') {
+    throw new Error('Review a fresh verdict with the selected Jira release before confirming.');
+  }
+  const key = String(projectKey || '').toUpperCase();
+  const id = normalizeVersionId(versionId);
+  if (!/^[A-Z][A-Z0-9_]*$/.test(key) || preview.projectKey !== key || preview.versionId !== id) {
+    throw new Error('The Jira project or release changed. Review a new verdict before confirming.');
+  }
+  return { projectKey: key, versionId: id };
 }
 
 export function historicalFindingsForCourtroom(contract, currentIssueKeys = []) {
