@@ -14,7 +14,7 @@ import {
   loadCourtroomSnapshot,
   saveCourtroomVerdict,
 } from '../courtroom/service';
-import { seedShoppingScenario } from '../seeder/service';
+import { previewShoppingScenario, seedShoppingScenario } from '../seeder/service';
 
 const resolver = new Resolver();
 
@@ -34,6 +34,7 @@ resolver.define('getGhostAnalysis', async (req) => {
 });
 
 resolver.define('saveMitigation', async (req) => {
+  if (req.payload?.confirmed !== true) return { error: 'Confirm the past-risk status change first.' };
   const issueKey = req.payload?.issueKey || req.context?.extension?.issue?.key;
   if (!issueKey) {
     return { error: 'Could not determine the Jira issue key.' };
@@ -150,6 +151,7 @@ resolver.define('saveCourtroomVerdict', async ({ context, payload }) => {
 resolver.define('deferIssuesFromRelease', async ({ payload }) => {
   try {
     return await deferIssuesFromRelease({
+      confirmed: payload?.confirmed,
       versionId: payload?.versionId,
       issueKeys: payload?.issueKeys,
     });
@@ -161,10 +163,22 @@ resolver.define('deferIssuesFromRelease', async ({ payload }) => {
 resolver.define('applyScheduleCompression', async ({ payload }) => {
   try {
     return await applyScheduleCompression({
+      confirmed: payload?.confirmed,
       updates: payload?.updates,
     });
   } catch (error) {
     return { error: error?.message || 'Could not update Jira due dates.' };
+  }
+});
+
+resolver.define('previewShoppingScenario', async ({ context, payload }) => {
+  try {
+    return await previewShoppingScenario({
+      projectKey: payload?.projectKey || context?.extension?.project?.key,
+      spaceKey: payload?.spaceKey,
+    });
+  } catch {
+    return { error: 'Could not check what demo data is missing. Confirm project and space access and retry.' };
   }
 });
 
@@ -175,6 +189,8 @@ resolver.define('seedShoppingScenario', async ({ context, payload }) => {
       spaceKey: payload?.spaceKey,
       siteUrl: context?.siteUrl || '',
       accountId: context?.accountId || '',
+      confirmed: payload?.confirmed,
+      preview: payload?.preview,
     });
   } catch (error) {
     return { error: error?.message || 'Could not seed the Shopping App scenario.' };

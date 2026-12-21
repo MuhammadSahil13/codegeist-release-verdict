@@ -11,3 +11,10 @@ export {
   matchActiveStoryTool,
   startOrUpdateStoryTool,
 } from './mcp/handlers';
+export {
+  getReleaseContextAction,
+  getReleaseRiskSummaryAction,
+  getBlastRadiusAction,
+  getPastRiskAction,
+  getCourtroomEvidenceAction,
+} from './rovo/advisorEvidenceActions';

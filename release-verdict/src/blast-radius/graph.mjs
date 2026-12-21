@@ -217,7 +217,7 @@ export function computeBlastRadius(input, simulation) {
   const knownDate = Math.max(asDay(releaseDate) ?? -Infinity, critical?.finish ?? -Infinity);
   return {
     items, cycles,
-    uncertainReleaseDate: candidates.some((item) => item.unknownRisk),
+    uncertainReleaseDate: cycles.length > 0 || candidates.some((item) => item.unknownRisk),
     findings: {
       projectKey, fixVersion: fixVersion ?? '', computedAt,
       riskLevel: activeBlockers.length ? 'high' : impacted.length ? 'medium' : 'low',

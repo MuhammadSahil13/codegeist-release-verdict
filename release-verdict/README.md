@@ -87,3 +87,15 @@ pagination, permission-safe loading, partial errors and selection validation.
 On a Forge test site, repeat T1–T7 against real Jira tickets, including
 resolving a blocker and refreshing, and verify that a restricted cross-project
 issue is hidden when viewed by a user without access.
+
+## Judge path and Advisor availability
+
+Use this integrated app for the judge demo. Standalone Ticket Courtroom is a
+legacy development surface, not the judge path. If standalone Ghost is also
+installed, the site may show a second ticket panel; keep the installations
+unchanged unless the site owner approves a change.
+
+The Advisor tab includes a read-only live-evidence briefing. Its Rovo Chat
+button is shown as available only when Forge reports that Rovo is enabled on
+the current site. MCP client access needs separate admin exposure and OAuth.
+Configured tools are not evidence of a successful connection.

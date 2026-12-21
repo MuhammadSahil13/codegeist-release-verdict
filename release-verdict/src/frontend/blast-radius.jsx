@@ -206,7 +206,9 @@ export function BlastRadiusPanel({
   );
 
   const topBlocker = shown?.findings.activeBlockers?.[0] || shown?.findings.lateIssues?.[0] || null;
-  const downstreamCount = (shown?.findings.blockedItems.length || 0) + (shown?.findings.bufferedItems.length || 0);
+  const impactedCount = shown?.findings.blockedItems.length || 0;
+  const bufferedCount = shown?.findings.bufferedItems.length || 0;
+  const downstreamCount = impactedCount + bufferedCount;
   const ownerNames = (shown?.findings.affectedOwners || []).map((owner) => owner.name);
   const teamLabels = affectedOwnerTeamLabels(shown?.findings.affectedOwners, data?.teamworkGraph?.owners);
   const shipStatusAtRisk = Boolean(
@@ -273,8 +275,9 @@ export function BlastRadiusPanel({
             </SectionMessage>
           ) : null}
           {shown.cycles.length ? (
-            <SectionMessage appearance="warning" title="Dependency cycle detected">
-              <Text>{shown.cycles.map((path) => path.join(' -> ')).join('; ')}. Loop edges are excluded from scheduling.</Text>
+            <SectionMessage appearance="warning" title="Some tickets block each other">
+              <Text>{shown.cycles.map((path) => path.join(' → ')).join('; ')}.</Text>
+              <Text>A release date cannot be trusted while the loop exists. Confirm the actual blocker links in Jira, correct the mistaken link, then refresh.</Text>
             </SectionMessage>
           ) : null}
 
@@ -284,7 +287,9 @@ export function BlastRadiusPanel({
               <Stack space="space.050">
                 <Text>Projected Ship Date</Text>
                 <Heading size="small">
-                  {shipStatusAtRisk ? 'At Risk' : 'On Track'} — {shown.findings.impliedReleaseDate ?? 'No date'}
+                  {shown.cycles.length || shown.uncertainReleaseDate || data.partial || data.limited
+                    ? 'Not enough data to set a date'
+                    : (shipStatusAtRisk ? 'At risk' : 'On track') + ': ' + (shown.findings.impliedReleaseDate ?? 'No date')}
                 </Heading>
                 <Text>
                   {data.releaseDate ? `Target release: ${data.releaseDate}` : 'Based on latest impacted due date'}
@@ -309,10 +314,12 @@ export function BlastRadiusPanel({
             {downstreamCount > 0 ? (
               <Box xcss={kpiCard}>
                 <Stack space="space.050">
-                  <Text>Impact Summary</Text>
+                  <Text>{sim ? 'Simulated impact' : 'Live delay impact'}</Text>
                   <Heading size="small">
-                    {countLabel(downstreamCount, 'Downstream Story', 'Downstream Stories')} Hit
+                    {countLabel(impactedCount, 'impacted issue')}
                   </Heading>
+                  {bufferedCount ? <Text>{countLabel(bufferedCount, 'issue')} has work pressure absorbed by available time; not counted as impacted.</Text> : null}
+                  {sim ? <Text>Live baseline: {countLabel(live.findings.blockedItems.length, 'impacted issue')}. Jira has not changed.</Text> : null}
                   <Text>
                     {ownerNames.length
                       ? `Owners: ${ownerNames.slice(0, 4).join(', ')}`

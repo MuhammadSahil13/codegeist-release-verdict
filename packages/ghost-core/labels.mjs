@@ -72,3 +72,54 @@ export function relatedWorkLabel(workItem) {
   const reporter = workItem.reporter ? ` | Reporter: ${workItem.reporter}` : '';
   return `Related Jira work: ${workItem.key} | ${workItem.summary} | ${owner}${reporter}`;
 }
+
+// Render one entry per source, even when the graph also cites a matched page.
+function keyOf(item, kind) {
+  const url = String(item?.url || '');
+  if (kind === 'jira') {
+    const key = item.key || url.match(/\/browse\/([A-Z][A-Z0-9_]*-\d+)/i)?.[1] || item.id;
+    if (key) return 'jira:' + String(key).toUpperCase();
+  } else {
+    const id = url.match(/\/pages\/(\d+)(?:\/|[?#]|$)/)?.[1]
+      || url.match(/[?&]pageId=(\d+)(?:&|$)/)?.[1] || item.id;
+    if (id) return 'page:' + id;
+  }
+  return kind + ':' + (url.split(/[?#]/)[0].replace(/\/$/, '') || item.title);
+}
+export function sourceIdentity(finding) {
+  return keyOf(finding, finding.source === 'JIRA' ? 'jira' : 'page');
+}
+export function uniqueReleaseFindings(scans = []) {
+  const bySource = new Map();
+  for (const scan of scans) for (const finding of scan.findings || []) {
+    const key = sourceIdentity(finding);
+    const previous = bySource.get(key);
+    const weight = { HIGH: 3, MEDIUM: 2, LOW: 1 };
+    if (!previous || (weight[finding.severity] || 0) > (weight[previous.severity] || 0)
+      || (finding.severity === previous.severity && (finding.score || 0) > (previous.score || 0))) {
+      bySource.set(key, { ...finding, issueKey: scan.issueKey });
+    }
+  }
+  return [...bySource.values()];
+}
+export function ticketEvidence(findings = []) {
+  const primary = uniqueReleaseFindings([{ findings }]);
+  const seen = new Set(primary.map(sourceIdentity));
+  const unique = (list, kind) => (list || []).filter((item) => {
+    const key = keyOf(item, kind);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return {
+    groups: primary.map((finding) => ({
+      ...finding,
+      teamworkGraph: {
+        ...finding.teamworkGraph,
+        relatedJiraWorkItems: unique(finding.teamworkGraph?.relatedJiraWorkItems, 'jira'),
+        linkedConfluencePages: unique(finding.teamworkGraph?.linkedConfluencePages, 'page'),
+      },
+    })),
+    count: seen.size,
+  };
+}

@@ -17,7 +17,7 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import {
   GHOST_LABELS,
-  ghostMatchCount,
+  ticketEvidence,
   ghostRiskAppearance,
   ghostSourceLabel,
   relatedWorkLabel,
@@ -54,6 +54,7 @@ const App = () => {
 
   const [mitigationNote, setMitigationNote] = useState('');
   const [savingMitigation, setSavingMitigation] = useState(false);
+  const [mitigationPreview, setMitigationPreview] = useState(null);
   const [saveError, setSaveError] = useState(false);
 
   const loadGhost = useCallback(async () => {
@@ -79,14 +80,15 @@ const App = () => {
     loadGhost();
   }, [loadGhost]);
 
-  const handleSaveMitigation = async (acknowledged, ignored = false) => {
+  const handleSaveMitigation = async ({ acknowledged, ignored, note }) => {
     setSavingMitigation(true);
     setSaveError(false);
     try {
       const res = await invoke('saveMitigation', {
         acknowledged,
         ignored,
-        note: mitigationNote,
+        note,
+        confirmed: true,
       });
       if (!res?.mitigation || res.error) {
         setSaveError(true);
@@ -125,14 +127,15 @@ const App = () => {
   const {
     issue,
     riskLevel,
-    findings,
+    findings: resultFindings,
     jiraStatus,
     confluenceStatus,
     mitigation,
   } = data;
   const isMitigated = Boolean(mitigation?.acknowledged);
   const isIgnored = Boolean(mitigation?.ignored) && !isMitigated;
-  const matchCount = ghostMatchCount(data);
+  const { groups: findings, count: matchCount } = ticketEvidence(resultFindings);
+  const reviewMitigation = (acknowledged, ignored) => setMitigationPreview({ acknowledged, ignored, note: mitigationNote });
   const missingSources = [
     jiraStatus !== 'ok' ? 'Jira' : null,
     confluenceStatus !== 'ok' ? 'Confluence' : null,
@@ -258,11 +261,25 @@ const App = () => {
               value={mitigationNote}
               onChange={(e) => setMitigationNote(e.target.value)}
             />
+            {mitigationPreview ? (
+              <SectionMessage appearance="warning" title="Confirm past-risk change">
+                <Text>{issue.key}: {isMitigated ? 'Addressed' : isIgnored ? 'Ignored' : 'Open'} → {mitigationPreview.acknowledged ? 'Addressed' : mitigationPreview.ignored ? 'Ignored' : 'Open'}.</Text>
+                <Text>Note: {mitigationPreview.note || 'None'}. No Jira status, release, or due date changes.</Text>
+                <Inline space="space.100">
+                  <Button onClick={() => setMitigationPreview(null)}>Cancel</Button>
+                  <Button appearance="primary" onClick={() => {
+                    const preview = mitigationPreview;
+                    setMitigationPreview(null);
+                    handleSaveMitigation(preview);
+                  }}>Confirm past-risk change</Button>
+                </Inline>
+              </SectionMessage>
+            ) : null}
             <Inline space="space.100" shouldWrap>
               <Button
                 appearance="primary"
                 isLoading={savingMitigation}
-                onClick={() => handleSaveMitigation(true, false)}
+                onClick={() => reviewMitigation(true, false)}
               >
                 {isMitigated ? GHOST_LABELS.mitigationUpdate : GHOST_LABELS.mitigationSave}
               </Button>
@@ -270,7 +287,7 @@ const App = () => {
                 <Button
                   appearance="subtle"
                   isDisabled={savingMitigation}
-                  onClick={() => handleSaveMitigation(false, true)}
+                  onClick={() => reviewMitigation(false, true)}
                 >
                   Ignore Warning
                 </Button>
@@ -279,7 +296,7 @@ const App = () => {
                 <Button
                   appearance="subtle"
                   isDisabled={savingMitigation}
-                  onClick={() => handleSaveMitigation(false, false)}
+                  onClick={() => reviewMitigation(false, false)}
                 >
                   {GHOST_LABELS.mitigationReopen}
                 </Button>

@@ -44,6 +44,7 @@ export async function loadCourtroomSnapshot({
 }
 
 export async function saveCourtroomVerdict({
+  confirmed,
   projectKey,
   versionId,
   siteUrl,
@@ -51,6 +52,7 @@ export async function saveCourtroomVerdict({
   historicalRisk,
   ...decision
 }) {
+  if (confirmed !== true) throw new Error('Confirm the exact Confluence verdict before saving.');
   if (historicalRisk?.contract !== 'HistoricalRisk/v1' || historicalRisk.status === 'scanning') {
     throw new Error('Wait for the shared release history scan to finish before saving a verdict.');
   }
@@ -76,7 +78,8 @@ export async function saveCourtroomVerdict({
  * Human-confirmed Cut & Ship action: removes specified blocked/late tickets
  * from a Jira fixVersion so the remaining release tickets can ship cleanly.
  */
-export async function deferIssuesFromRelease({ versionId, issueKeys }) {
+export async function deferIssuesFromRelease({ versionId, issueKeys, confirmed }) {
+  if (confirmed !== true) throw new Error('Confirm the exact release removals first.');
   const normalizedVersionId = normalizeVersionId(versionId);
   if (!normalizedVersionId) throw new Error('Select a specific Jira fixVersion before removing tickets.');
   const validKeys = [...new Set((issueKeys || []).map((k) => String(k || '').trim().toUpperCase()))]
@@ -106,7 +109,8 @@ export async function deferIssuesFromRelease({ versionId, issueKeys }) {
  * Human-confirmed Schedule Compression action: updates Jira due dates
  * for tickets confirmed in the compression plan.
  */
-export async function applyScheduleCompression({ updates }) {
+export async function applyScheduleCompression({ updates, confirmed }) {
+  if (confirmed !== true) throw new Error('Confirm the exact due date changes first.');
   const validUpdates = (Array.isArray(updates) ? updates : [])
     .filter((item) => isIssueKey(item?.key) && isIsoDate(item?.proposedDueDate))
     .slice(0, 15);
@@ -116,6 +120,16 @@ export async function applyScheduleCompression({ updates }) {
   const failed = [];
   for (const item of validUpdates) {
     const key = item.key.trim().toUpperCase();
+    const response = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=duedate`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) { failed.push({ key, status: response.status }); continue; }
+    const current = (await response.json()).fields?.duedate || null;
+    if (current === item.proposedDueDate) continue;
+    if (Object.hasOwn(item, 'expectedDueDate') && current !== item.expectedDueDate) {
+      failed.push({ key, status: 409 });
+      continue;
+    }
     const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}`, {
       method: 'PUT',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },

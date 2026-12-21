@@ -138,7 +138,6 @@ export function buildReleaseRescuePlan(snapshot, summary = {}) {
     .filter((b) => (snapshot?.graph?.nodes || []).some((n) => n.key === b.key && n.inRelease))
     .slice(0, 3);
   const deferKeys = deferCandidates.map((b) => b.key);
-  const remainingClean = Math.max(0, releaseCount - deferKeys.length);
 
   let recommendedVerdict = 'Approve Release';
   let oneLineRecommendation = `Recommendation: Approve ${releaseName} (${doneCount}/${releaseCount} done, no overdue blockers) — Is this acceptable?`;
@@ -150,7 +149,7 @@ export function buildReleaseRescuePlan(snapshot, summary = {}) {
       ? `${blockers[0].key} is ${blockers[0].daysLate}d late`
       : `${countLabel(highRiskCount, 'high-risk historical warning')}`;
     const cutText = deferKeys.length
-      ? ` (or defer ${deferKeys.join(', ')} and ship ${remainingClean}/${releaseCount} cleanly)`
+      ? ` (or review deferring ${deferKeys.join(', ')}, then recheck the remaining release)`
       : '';
     oneLineRecommendation = `Recommendation: Delay ${releaseName} — ${causeText}${cutText}. Is this acceptable?`;
     recommendedRationale = `Delayed ${releaseName} due to ${causeText}${highRiskCount && blockers.length ? ` and ${countLabel(highRiskCount, 'high-risk historical finding')}` : ''}.`;
@@ -165,7 +164,7 @@ export function buildReleaseRescuePlan(snapshot, summary = {}) {
     focusQueue,
     deferKeys,
     cutAndShipSuggestion: deferKeys.length
-      ? `If you remove ${deferKeys.join(', ')} from ${releaseName}, the remaining ${remainingClean} of ${releaseCount} tickets have no overdue root blocker. Shall we proceed?`
+      ? `If you remove ${deferKeys.join(', ')} from ${releaseName}, rerun the release checks before deciding whether the remaining scope can ship.`
       : null,
     compressionPlan,
     recommendedVerdict,

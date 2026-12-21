@@ -59,6 +59,7 @@ export async function getHistoricalRisks(issueKey, siteUrl = '') {
     riskLevel: result.riskLevel,
     headline: result.headline,
     findings: result.findings,
+    jiraStatus: result.jiraStatus,
     confluenceStatus: result.confluenceStatus,
     mitigation: result.mitigation,
   };

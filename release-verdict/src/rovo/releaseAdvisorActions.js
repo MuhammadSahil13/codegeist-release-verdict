@@ -47,7 +47,12 @@ export async function proposeReleaseRescueAction(payload = {}) {
       focusQueue: plan.focusQueue,
       cutAndShipSuggestion: plan.cutAndShipSuggestion,
       deferKeys: plan.deferKeys,
-      compressionPlan: plan.compressionPlan,
+      compressionPlan: plan.compressionPlan ? {
+        ...plan.compressionPlan,
+        proposedUpdates: plan.compressionPlan.proposedUpdates
+          .filter((item) => item.currentDueDate !== item.proposedDueDate)
+          .map((item) => ({ ...item, expectedDueDate: item.currentDueDate })),
+      } : null,
     };
   } catch (error) {
     return { error: error?.message || 'Could not analyze release rescue options.' };
@@ -61,28 +66,20 @@ export async function proposeReleaseRescueAction(payload = {}) {
 export async function applyScheduleCompressionAction(payload = {}) {
   const input = payload?.payload || payload || {};
   if (input.confirmed !== true) return { error: 'Confirm this exact Jira change before proceeding.' };
-  const rawUpdates = String(input.updates || '').trim();
-  // Accepts either JSON array or comma-separated "KEY:YYYY-MM-DD" pairs.
-  let updates = [];
-  if (rawUpdates.startsWith('[')) {
-    try {
-      updates = JSON.parse(rawUpdates);
-    } catch {
-      return { error: 'Could not parse updates JSON array.' };
-    }
-  } else {
-    updates = rawUpdates
-      .split(',')
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-      .map((entry) => {
-        const [key, proposedDueDate] = entry.split(':').map((part) => part.trim());
-        return { key, proposedDueDate };
-      });
+  let updates;
+  try {
+    updates = JSON.parse(String(input.updates || ''));
+  } catch {
+    return { error: 'Provide the exact confirmed due date changes as a list.' };
+  }
+  if (!Array.isArray(updates) || !updates.length || updates.some((item) =>
+    !item || !Object.hasOwn(item, 'expectedDueDate')
+      || (item.expectedDueDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(item.expectedDueDate)))) {
+    return { error: 'Each proposed date needs the reviewed current due date (or null for no due date).' };
   }
 
   try {
-    return await applyScheduleCompression({ updates });
+    return await applyScheduleCompression({ updates, confirmed: true });
   } catch (error) {
     return { error: error?.message || 'Could not update Jira due dates.' };
   }
@@ -102,7 +99,7 @@ export async function deferBlockedIssuesAction(payload = {}) {
     : String(keysRaw).split(',').map((k) => k.trim()).filter(Boolean);
 
   try {
-    return await deferIssuesFromRelease({ versionId, issueKeys });
+    return await deferIssuesFromRelease({ versionId, issueKeys, confirmed: true });
   } catch (error) {
     return { error: error?.message || 'Could not remove issues from the release.' };
   }

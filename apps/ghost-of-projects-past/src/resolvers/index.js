@@ -14,6 +14,7 @@ resolver.define('getIssueHistory', async ({ context }) => {
 });
 
 resolver.define('saveMitigation', async ({ context, payload }) => {
+  if (payload?.confirmed !== true) return { error: 'Confirm the past-risk status change first.' };
   const issueKey = context?.extension?.issue?.key;
   if (!issueKey) return { error: 'Could not determine the current Jira issue key.' };
   try {

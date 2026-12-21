@@ -45,6 +45,8 @@ import {
 import { countLabel } from '../text.mjs';
 import { BlastRadiusPanel } from './blast-radius';
 import { EvidenceNotice } from './evidence';
+import { AdvisorPanel } from './advisor';
+import { sourceIdentity, uniqueReleaseFindings } from '../dashboard/evidence-identity.mjs';
 
 const panelStyle = xcss({
   backgroundColor: 'elevation.surface',
@@ -151,6 +153,12 @@ const moduleCards = [
     glyph: 'release',
   },
   {
+    id: 'advisor',
+    title: 'Release Verdict Advisor',
+    name: 'Evidence & Next Steps',
+    glyph: 'person',
+  },
+  {
     id: 'judge-tools',
     title: 'Demo Seeder',
     name: 'Judge Tools',
@@ -242,6 +250,7 @@ const isDuplicateTitleSnippet = (title, snippet) => {
 
 function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
   const [localStatus, setLocalStatus] = useState({});
+  const [mitigationPreview, setMitigationPreview] = useState(null);
   const [savingKey, setSavingKey] = useState('');
   const [mitigationError, setMitigationError] = useState('');
 
@@ -250,10 +259,9 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
     setMitigationError('');
     try {
       const res = await invoke('saveMitigation', {
-        issueKey,
-        acknowledged,
-        ignored,
-        note: acknowledged ? 'Marked addressed from Release Verdict dashboard' : 'Ignored from Release Verdict dashboard',
+        issueKey, acknowledged, ignored, confirmed: true,
+        note: acknowledged ? 'Marked addressed from Release Verdict dashboard'
+          : ignored ? 'Ignored from Release Verdict dashboard' : '',
       });
       if (res?.error) throw new Error(res.error);
       setLocalStatus((prev) => ({
@@ -286,6 +294,8 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
 
   const flaggedScans = (contract.scans || []).filter((scan) => scan.findingsCount > 0 || scan.riskLevel === 'HIGH' || scan.riskLevel === 'MEDIUM');
   const cleanCount = (contract.scans || []).length - flaggedScans.length;
+  const sourceOwners = new Map(uniqueReleaseFindings(flaggedScans)
+    .map((finding) => [sourceIdentity(finding), finding.issueKey]));
 
   return (
     <Stack space="space.150">
@@ -298,10 +308,27 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
           <Text>{mitigationError}</Text>
         </SectionMessage>
       ) : null}
+      {mitigationPreview ? (
+        <SectionMessage appearance="warning" title="Confirm past-risk status change">
+          <Text>{mitigationPreview.issueKey}: {mitigationPreview.before} → {mitigationPreview.after}.</Text>
+          <Text>No Jira status, due date, or release will change.</Text>
+          <Inline space="space.100">
+            <Button onClick={() => setMitigationPreview(null)}>Cancel</Button>
+            <Button appearance="primary" onClick={() => {
+              const { issueKey, acknowledged, ignored } = mitigationPreview;
+              setMitigationPreview(null);
+              handleMitigateFromDashboard(issueKey, acknowledged, ignored);
+            }}>Confirm risk status</Button>
+          </Inline>
+        </SectionMessage>
+      ) : null}
       {flaggedScans.length ? flaggedScans.map((scan) => {
         const override = localStatus[scan.issueKey];
         const isAddressed = override === 'ADDRESSED' || (!override && Boolean(scan.mitigation?.acknowledged));
         const isIgnored = override === 'IGNORED' || (!override && Boolean(scan.mitigation?.ignored));
+        const before = isAddressed ? 'Addressed' : isIgnored ? 'Ignored' : 'Open';
+        const visibleFindings = uniqueReleaseFindings([scan])
+          .filter((finding) => sourceOwners.get(sourceIdentity(finding)) === scan.issueKey);
         return (
           <Box key={scan.issueKey} xcss={panelStyle}>
             <Stack space="space.100">
@@ -319,7 +346,8 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
                     appearance={isAddressed ? 'subtle' : 'primary'}
                     spacing="compact"
                     isDisabled={savingKey === scan.issueKey}
-                    onClick={() => handleMitigateFromDashboard(scan.issueKey, !isAddressed, false)}
+                    onClick={() => setMitigationPreview({ issueKey: scan.issueKey, before,
+                      after: isAddressed ? 'Open' : 'Addressed', acknowledged: !isAddressed, ignored: false })}
                   >
                     {isAddressed ? 'Re-open' : 'Mark Addressed'}
                   </Button>
@@ -328,14 +356,18 @@ function HistoricalRiskPanel({ contract, loading, siteUrl, evidence }) {
                       appearance="subtle"
                       spacing="compact"
                       isDisabled={savingKey === scan.issueKey}
-                      onClick={() => handleMitigateFromDashboard(scan.issueKey, false, true)}
+                      onClick={() => setMitigationPreview({ issueKey: scan.issueKey, before,
+                        after: 'Ignored', acknowledged: false, ignored: true })}
                     >
                       Ignore
                     </Button>
                   ) : null}
                 </Inline>
               </Inline>
-              {scan.findings.map((finding) => (
+              {!visibleFindings.length && scan.findings?.length
+                ? <Text>Matching sources are listed under another affected ticket above or below.</Text>
+                : null}
+              {visibleFindings.map((finding) => (
                 <Stack key={`${scan.issueKey}-${finding.id}`} space="space.050">
                   <Inline space="space.100" alignBlock="center" shouldWrap>
                     {finding.url
@@ -396,12 +428,14 @@ function CourtroomPanel({
 }) {
   const [spaces, setSpaces] = useState([]);
   const [spaceKey, setSpaceKey] = useState('');
-  const [decision, setDecision] = useState('Delay Release');
+  const [decision, setDecision] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [rationale, setRationale] = useState('');
   const [syncConfluence, setSyncConfluence] = useState(true);
   const [localDecisionNotice, setLocalDecisionNotice] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState(null);
+  useEffect(() => { setConfirmation(null); }, [projectKey, versionId]);
   const [actionNotice, setActionNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -415,7 +449,7 @@ function CourtroomPanel({
     invoke('listCourtroomSpaces').then((availableSpaces) => {
       if (!active) return;
       if (availableSpaces?.error) {
-        setError(availableSpaces.error);
+        setError('Could not load the Confluence spaces you can access.');
         setSpaces([]);
       } else {
         setSpaces(availableSpaces);
@@ -447,7 +481,7 @@ function CourtroomPanel({
     setRationale((current) => current || actionPlan.recommendedRationale);
   }, [actionPlan?.recommendedVerdict, actionPlan?.recommendedRationale]);
 
-  const submitVerdict = async () => {
+  const submitVerdict = async (draft) => {
     setError('');
     setSavedPage(null);
     setLocalDecisionNotice('');
@@ -458,13 +492,9 @@ function CourtroomPanel({
     setSaving(true);
     try {
       const result = await invoke('saveCourtroomVerdict', {
-        projectKey,
-        versionId,
+        ...draft,
         historicalRisk,
-        verdict: decision,
-        targetDate,
-        rationale,
-        spaceKey,
+        confirmed: true,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
       if (result?.error) throw new Error(result.error);
@@ -476,18 +506,20 @@ function CourtroomPanel({
     }
   };
 
-  const handleCutAndShip = async () => {
-    if (!versionId || !actionPlan?.deferKeys?.length) return;
+  const handleCutAndShip = async (draft) => {
+    if (!draft.versionId || !draft.issueKeys.length) return;
     setActionBusy(true);
     setError('');
     setActionNotice('');
     try {
       const res = await invoke('deferIssuesFromRelease', {
-        versionId,
-        issueKeys: actionPlan.deferKeys,
+        ...draft,
+        confirmed: true,
       });
       if (res?.error) throw new Error(res.error);
-      setActionNotice(`Removed ${res.updated.join(', ')} from this release. Refreshing live data...`);
+      const failed = (res.failed || []).map((item) => item.key);
+      setActionNotice(res.updated.length ? `Removed ${res.updated.join(', ')} from this release.` : '');
+      if (failed.length) setError(`Could not remove ${failed.join(', ')}. They were not changed by this action.`);
       if (onRefresh) onRefresh();
     } catch (err) {
       setError('Could not remove those tickets from the release. Try again.');
@@ -496,17 +528,20 @@ function CourtroomPanel({
     }
   };
 
-  const handleCompressSchedule = async () => {
-    if (!actionPlan?.compressionPlan?.proposedUpdates?.length) return;
+  const handleCompressSchedule = async (draft) => {
+    if (!draft.updates.length) return;
     setActionBusy(true);
     setError('');
     setActionNotice('');
     try {
       const res = await invoke('applyScheduleCompression', {
-        updates: actionPlan.compressionPlan.proposedUpdates,
+        updates: draft.updates,
+        confirmed: true,
       });
       if (res?.error) throw new Error(res.error);
-      setActionNotice(`Updated due dates for ${res.updated.map((u) => `${u.key} (${u.dueDate})`).join(', ')}. Refreshing...`);
+      const failed = (res.failed || []).map((item) => item.key);
+      setActionNotice(res.updated.length ? `Updated ${res.updated.map((u) => `${u.key} (${u.dueDate})`).join(', ')}.` : '');
+      if (failed.length) setError(`Could not update ${failed.join(', ')}. Their due dates were not changed by this action.`);
       if (onRefresh) onRefresh();
     } catch (err) {
       setError('Could not update the due dates. Try again.');
@@ -515,11 +550,20 @@ function CourtroomPanel({
     }
   };
 
+  const confirmAction = () => {
+    const preview = confirmation;
+    setConfirmation(null);
+    if (!preview) return;
+    if (preview.kind === 'defer') handleCutAndShip(preview.args);
+    if (preview.kind === 'compress') handleCompressSchedule(preview.args);
+    if (preview.kind === 'verdict') submitVerdict(preview.args);
+  };
+
   const dontShipCase = snapshot?.cases?.dontShipCase || [];
-  const historicalFindings = [
+  const historicalFindings = uniqueReleaseFindings([{ findings: [
     ...(snapshot?.history?.jiraFindings || []),
     ...(snapshot?.history?.confluenceFindings || []),
-  ];
+  ] }]);
 
   return (
     <Stack space="space.150">
@@ -530,6 +574,17 @@ function CourtroomPanel({
         </Inline>
       ) : null}
       <EvidenceNotice evidence={evidence} />
+      {confirmation ? (
+        <SectionMessage appearance="warning" title={confirmation.title}>
+          {confirmation.rows.map((row) => <Text key={row}>{row}</Text>)}
+          <Text>{confirmation.boundary}</Text>
+          <Inline space="space.100">
+            <Button onClick={() => setConfirmation(null)}>Cancel</Button>
+            <Button appearance="primary" isDisabled={actionBusy || saving || !confirmation.rows.length}
+              onClick={confirmAction}>Confirm exact changes</Button>
+          </Inline>
+        </SectionMessage>
+      ) : null}
       {error ? (
         <SectionMessage appearance="error" title="Courtroom could not complete this action">
           <Text>{error}</Text>
@@ -546,13 +601,25 @@ function CourtroomPanel({
               {actionPlan.cutAndShipSuggestion ? <Text>{actionPlan.cutAndShipSuggestion}</Text> : null}
               <Inline space="space.100" shouldWrap>
                 {versionId && actionPlan.deferKeys?.length ? (
-                  <Button appearance="warning" isDisabled={actionBusy} onClick={handleCutAndShip}>
-                    {actionBusy ? 'Updating Jira...' : `Proceed: Defer ${actionPlan.deferKeys.join(', ')} & Ship Rest`}
+                  <Button appearance="warning" isDisabled={actionBusy || historyLoading} onClick={() => setConfirmation({
+                    kind: 'defer', title: 'Review release scope changes',
+                    args: { versionId, issueKeys: [...actionPlan.deferKeys] },
+                    rows: actionPlan.deferKeys.map((key) => key + ': In ' + snapshot.cases.fixVersion + ' → Removed from this release'),
+                    boundary: 'This removes release membership only. No ticket is deleted or closed.',
+                  })}>
+                    {actionBusy ? 'Updating Jira...' : 'Review tickets to remove from release'}
                   </Button>
                 ) : null}
-                {actionPlan.compressionPlan?.proposedUpdates?.length ? (
-                  <Button appearance="subtle" isDisabled={actionBusy} onClick={handleCompressSchedule}>
-                    Apply Schedule Compression
+                {actionPlan.compressionPlan?.proposedUpdates?.some((item) => item.currentDueDate !== item.proposedDueDate) ? (
+                  <Button appearance="subtle" isDisabled={actionBusy || historyLoading} onClick={() => {
+                    const updates = actionPlan.compressionPlan.proposedUpdates.filter((item) => item.currentDueDate !== item.proposedDueDate).map((item) => ({
+                      ...item, expectedDueDate: graph.nodes.find((issue) => issue.key === item.key)?.plannedDate || null,
+                    }));
+                    setConfirmation({ kind: 'compress', title: 'Review due date changes', args: { updates },
+                      rows: updates.map((item) => item.key + ': ' + (item.expectedDueDate || 'No due date') + ' → ' + item.proposedDueDate),
+                      boundary: 'Only these due dates will change. Ticket status and release membership will stay the same.' });
+                  }}>
+                    Review proposed due dates
                   </Button>
                 ) : null}
               </Inline>
@@ -568,10 +635,18 @@ function CourtroomPanel({
           {/* 2. Why This Release Is At Risk */}
           <Box xcss={panelStyle}>
             <Stack space="space.100">
-              <Heading size="small">Why this release is at risk</Heading>
+              <Heading size="small">Evidence for shipping</Heading>
+              {snapshot.cases.shipCase.length
+                ? snapshot.cases.shipCase.map((item, index) => <Text key={`ship-${index}`}>{item}</Text>)
+                : <Text>No positive release evidence is available yet.</Text>}
+              <Heading size="small">Reasons to wait</Heading>
               {dontShipCase.length
                 ? dontShipCase.map((item, index) => <Text key={`delay-${index}`}>{item}</Text>)
-                : <Text>No blocking issues or high-risk historical warnings detected.</Text>}
+                : <Text>No blockers were found in the evidence that was available.</Text>}
+              {snapshot.cases.caveats.map((item, index) => <Text key={`limit-${index}`}>{item}</Text>)}
+              {verdict?.status === 'saved' && verdict.url
+                ? <Link href={verdict.url} openNewTab>{verdict.title}</Link>
+                : null}
             </Stack>
           </Box>
 
@@ -599,12 +674,20 @@ function CourtroomPanel({
                   appearance="primary"
                   isDisabled={saving || loading || historyLoading || !historicalRisk
                     || historicalRisk.status === 'scanning' || (syncConfluence && !spaceKey) || !rationale.trim()}
-                  onClick={submitVerdict}
+                  onClick={() => {
+                    if (!syncConfluence) { submitVerdict({}); return; }
+                    setConfirmation({ kind: 'verdict', title: 'Review new Confluence verdict',
+                      args: { projectKey, versionId, verdict: decision, targetDate, rationale, spaceKey },
+                      rows: ['Page: new Release Verdict for ' + projectKey + ' / ' + (snapshot.cases.fixVersion || 'All project issues'),
+                        'Space: ' + spaceKey, 'Verdict: ' + decision, 'Rationale: ' + rationale.trim(),
+                        'Date or condition: ' + (targetDate.trim() || 'Not specified')],
+                      boundary: 'Creates one new Confluence page. Existing pages and Jira work items stay unchanged.' });
+                  }}
                 >
                   {saving
                     ? 'Saving...'
                     : syncConfluence
-                      ? 'Confirm & Sync to Confluence'
+                      ? 'Review verdict before saving'
                       : 'Confirm Decision'}
                 </Button>
               </Inline>
@@ -705,6 +788,8 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
   const [spaceKey, setSpaceKey] = useState('');
   const [loadingSpaces, setLoadingSpaces] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [seedPreview, setSeedPreview] = useState(null);
+  const [loadingSeedPreview, setLoadingSeedPreview] = useState(false);
   const [seedError, setSeedError] = useState('');
   const [seedResult, setSeedResult] = useState(null);
 
@@ -723,12 +808,27 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
     return () => { active = false; };
   }, []);
 
-  const seedScenario = async () => {
+  const previewSeed = async () => {
+    setLoadingSeedPreview(true);
+    setSeedPreview(null);
+    setSeedError('');
+    try {
+      const result = await invoke('previewShoppingScenario', { projectKey, spaceKey });
+      if (result?.error || !result?.preview) throw new Error('Preview unavailable');
+      setSeedPreview(result);
+    } catch {
+      setSeedError('Could not check the exact sample data to create. Try again.');
+    } finally {
+      setLoadingSeedPreview(false);
+    }
+  };
+
+  const seedScenario = async (draft) => {
     setSeeding(true);
     setSeedError('');
     setSeedResult(null);
     try {
-      const result = await invoke('seedShoppingScenario', { projectKey, spaceKey });
+      const result = await invoke('seedShoppingScenario', { ...draft, confirmed: true });
       if (result?.error) throw new Error(result.error);
       setSeedResult(result);
       if (onSeeded) onSeeded(result);
@@ -763,12 +863,32 @@ function JudgeToolsPanel({ graph, projectKey, siteUrl, doneCount, releaseCount, 
         />
         <Button
           appearance="primary"
-          isDisabled={loadingSpaces || seeding || !spaceKey || !projectKey}
-          onClick={seedScenario}
+          isDisabled={loadingSpaces || loadingSeedPreview || seeding || !spaceKey || !projectKey}
+          onClick={previewSeed}
         >
-          {seeding ? 'Creating sample scenario...' : 'Seed Sample Scenario (Shopping App v2.0)'}
+          {seeding ? 'Creating sample scenario...' : loadingSeedPreview ? 'Checking missing sample data...' : 'Review sample scenario (Shopping App v2.0)'}
         </Button>
       </Stack>
+      {seedPreview ? (
+        <SectionMessage appearance="warning" title="Confirm sample data creation">
+          <Text>Jira: {seedPreview.projectKey}. Confluence: {seedPreview.spaceKey}.</Text>
+          <Text>Existing sample records will be reused. Existing content is not overwritten.</Text>
+          {seedPreview.createVersion ? <Text>Create release: Shopping App v2.0.</Text> : null}
+          {seedPreview.createIssues.map((item) => <Text key={item.title}>Create Jira issue: {item.title} (due {item.due})</Text>)}
+          {seedPreview.createPages.map((title) => <Text key={title}>Create Confluence page: {title}</Text>)}
+          {seedPreview.createDependencies.map((title) => <Text key={title}>Add dependency: {title}</Text>)}
+          {!seedPreview.createVersion && !seedPreview.createIssues.length && !seedPreview.createPages.length
+            && !seedPreview.createDependencies.length ? <Text>Nothing is missing. No changes are needed.</Text> : null}
+          <Inline space="space.100">
+            <Button onClick={() => setSeedPreview(null)}>Cancel</Button>
+            <Button appearance="primary" isDisabled={seeding} onClick={() => {
+              const { projectKey: target, spaceKey: space, preview } = seedPreview;
+              setSeedPreview(null);
+              seedScenario({ projectKey: target, spaceKey: space, preview });
+            }}>Confirm sample data</Button>
+          </Inline>
+        </SectionMessage>
+      ) : null}
       {seedError ? (
         <SectionMessage appearance="error" title="Seeder could not complete">
           <Text>{seedError}</Text>
@@ -953,16 +1073,7 @@ function Dashboard() {
   const refreshedAt = formatRefreshTime(graph?.computedAt);
   const siteUrl = graph?.siteUrl || '';
 
-  const ghostFindingsBySource = new Map();
-  (historicalRisk?.scans || []).forEach((scan) => {
-    (scan.findings || []).forEach((finding) => {
-      const sourceKey = `${finding.source}:${finding.id}`;
-      if (!ghostFindingsBySource.has(sourceKey)) {
-        ghostFindingsBySource.set(sourceKey, { ...finding, issueKey: scan.issueKey });
-      }
-    });
-  });
-  const ghostFindings = [...ghostFindingsBySource.values()];
+  const ghostFindings = uniqueReleaseFindings(historicalRisk?.scans);
   const feedItems = [
     ...(blast?.findings.activeBlockers || []).map((blocker) => ({
       id: `blocker-${blocker.key}`,
@@ -975,7 +1086,7 @@ function Dashboard() {
     ...ghostFindings
       .filter((finding) => finding.severity === 'HIGH' || finding.severity === 'MEDIUM')
       .map((finding) => ({
-        id: `ghost-${finding.issueKey}-${finding.id}`,
+        id: `ghost-${sourceIdentity(finding)}`,
         module: 'ghost',
         priority: finding.severity === 'HIGH' ? 3 : 2,
         title: `Historical ${finding.severity.toLowerCase()} risk: ${finding.title}`,
@@ -1057,6 +1168,7 @@ function Dashboard() {
       historyLoading,
       error,
     }),
+    advisor: toolsStoryRisk({ loading, error, graph }),
     'judge-tools': toolsStoryRisk({ loading, error, graph }),
   };
   // Every UNKNOWN badge explains itself: the real error, the exact scan gap, or
@@ -1085,6 +1197,7 @@ function Dashboard() {
         : 'Live Jira data unavailable',
     ghost: historicalStatus(historicalRisk, historyLoading, evidence),
     courtroom: verdictStatus(verdict, verdictLoading, doneCount, releaseCount),
+    advisor: loading ? 'Checking release evidence...' : 'Read-only briefing and Rovo Chat',
     'judge-tools': graph
       ? `Seeder available · 5 MCP tools configured (4 read, 1 write) · ${releaseCount} live issues`
       : 'Waiting for live Jira data',
@@ -1100,6 +1213,7 @@ function Dashboard() {
         <Inline space="space.100" alignBlock="center">
           <Icon glyph="release" label="Release Verdict" size="medium" />
           <Stack space="space.050">
+            <Heading size="medium">Release Verdict</Heading>
             <Text>Project {projectKey || '—'} · {selectedVersion}</Text>
           </Stack>
         </Inline>
@@ -1194,6 +1308,7 @@ function Dashboard() {
           ['butterfly', 'Blast', 'project'],
           ['ghost', 'Past Risks', 'warning'],
           ['courtroom', 'Courtroom', 'release'],
+          ['advisor', 'Advisor', 'person'],
           ['judge-tools', 'Tools', 'tools'],
         ].map(([key, label, glyph]) => (
           <Button
@@ -1234,16 +1349,22 @@ function Dashboard() {
             });
             return (
               <SectionMessage
-                appearance={quickCases.riskLevel === 'HIGH' ? 'warning' : 'confirmation'}
-                title={quickCases.actionPlan?.oneLineRecommendation || 'Release Verdict ready'}
+                appearance={quickCases.riskLevel === 'HIGH' ? 'warning' : 'information'}
+                title={quickCases.riskLevel === 'HIGH' ? 'Wait before shipping'
+                  : evidence.state !== 'complete' || blast.cycles.length || !releaseCount || quickCases.riskLevel === 'UNKNOWN'
+                    ? 'Need more evidence' : quickCases.actionPlan.recommendedVerdict === 'Approve Release'
+                      ? 'Ship: review the evidence' : 'Wait before shipping'}
               >
+                <Text>{quickCases.actionPlan.oneLineRecommendation}</Text>
+                <Text>{counts.impacted} · {counts.blockers}{evidence.reason ? ' · ' + evidence.reason : ''}.</Text>
                 <Inline space="space.100" shouldWrap>
                   <Button appearance="primary" onClick={() => setActivePanel('courtroom')}>
                     Open Courtroom &amp; Actions
                   </Button>
                   <Button appearance="subtle" onClick={() => setActivePanel('butterfly')}>
-                    Inspect Domino Chain
+                    View blockers
                   </Button>
+                  <Button appearance="subtle" onClick={() => setActivePanel('advisor')}>Ask Advisor</Button>
                 </Inline>
               </SectionMessage>
             );
@@ -1260,10 +1381,7 @@ function Dashboard() {
           {feedState === 'unavailable' ? (
             <SectionMessage appearance="warning" title="Some release alert evidence is unavailable">
               <Text>
-                {historicalRisk?.errors?.[0]?.message
-                  || verdict?.message
-                  || error
-                  || 'Refresh the live data and inspect the module status before treating the feed as complete.'}
+                Refresh and check the module status before treating the feed as complete.
               </Text>
             </SectionMessage>
           ) : null}
@@ -1366,6 +1484,13 @@ function Dashboard() {
               verdict={verdict}
               siteUrl={siteUrl}
               onRefresh={refresh}
+            />
+          ) : null}
+          {activePanel === 'advisor' ? (
+            <AdvisorPanel
+              graph={graph} blast={blast} history={historicalRisk} evidence={evidence}
+              verdict={verdict} releaseLabel={selectedVersion}
+              onOpenCourtroom={() => setActivePanel('courtroom')}
             />
           ) : null}
           {activePanel === 'judge-tools' ? (

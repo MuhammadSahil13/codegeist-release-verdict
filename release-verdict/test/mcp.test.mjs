@@ -13,15 +13,19 @@ const inject = (source, replacements) => import(moduleUrl(Object.entries(replace
 test('Forge manifest resolves every agent and MCP reference and exposes only one ticket view', () => {
   const manifest = read('../manifest.yml').replace(/\r\n/g, '\n');
   const index = read('../src/index.js');
-  const source = ['../src/rovo/releaseAdvisorActions.js', '../src/mcp/handlers.js'].map(read).join('\n');
+  const source = ['../src/rovo/releaseAdvisorActions.js', '../src/mcp/handlers.js', '../src/rovo/advisorEvidenceActions.js'].map(read).join('\n');
   const section = (name, next) => manifest.split('  ' + name + ':\n')[1].split('  ' + next + ':\n')[0];
   const refs = [section('rovo:agent', 'rovo:mcp'), section('rovo:mcp', 'action')]
     .flatMap((part) => [...part.matchAll(/^        - ([a-z][a-z-]+)$/gm)].map((match) => match[1]));
   const actions = [...section('action', 'function').matchAll(/^    - key: ([\w-]+)$/gm)];
   const funcs = new Map([...manifest.matchAll(/^    - key: ([\w-]+)\n      handler: index\.(\w+)$/gm)]
     .map(([, name, fn]) => [name, fn]));
-  assert.equal(refs.length, 8);
-  assert.equal(new Set(refs).size, 8);
+  assert.equal(refs.length, 14);
+  assert.equal(new Set(refs).size, 13);
+  for (const readOnlyAction of ["get-release-context","get-release-risk-summary","get-blast-radius","get-past-risk","get-courtroom-evidence"]) {
+    assert.equal(refs.filter((ref) => ref === readOnlyAction).length, 1);
+  }
+  assert.equal(refs.filter((ref) => ref === 'start-or-update-story').length, 2);
   for (const ref of refs) {
     const actionStart = manifest.indexOf('    - key: ' + ref + '\n      name:');
     assert.notEqual(actionStart, -1, ref);
@@ -34,7 +38,7 @@ test('Forge manifest resolves every agent and MCP reference and exposes only one
       assert.match(action, /confirmed:\n\s+title: .+\n\s+type: boolean\n\s+required: true/);
     }
   }
-  assert.equal(actions.length, 8);
+  assert.equal(actions.length, 13);
   assert.equal((manifest.match(/^  jira:issueContext:/gm) ?? []).length, 1);
   assert.doesNotMatch(manifest, /^  jira:issuePanel:/m);
   for (const [, path] of manifest.matchAll(/^    path: (\S+)$/gm)) {

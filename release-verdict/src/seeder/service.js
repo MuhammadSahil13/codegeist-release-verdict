@@ -212,7 +212,35 @@ async function ensureScenarioPages(space, siteUrl, byIndex) {
   return created;
 }
 
-export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl, accountId = '' }) {
+export async function previewShoppingScenario({ projectKey, spaceKey }) {
+  const project = typeof projectKey === 'string' ? projectKey.trim().toUpperCase() : '';
+  const space = normalizeSpaceKey(spaceKey);
+  if (!/^[A-Z][A-Z0-9_]*$/.test(project)) throw new Error('Provide a valid Jira project key.');
+  if (!validSpaceKey(space)) throw new Error('Choose a valid Confluence space.');
+  const [resolvedSpace, versions, issues] = await Promise.all([
+    resolveSpace(space), listBlastRadiusVersions(project), findSeedIssues(project),
+  ]);
+  const pages = await Promise.all(seededPages.map(async (page) => ({
+    title: page.title, exists: await findSeedPage(resolvedSpace.id, page.title),
+  })));
+  const plan = {
+    projectKey: project, spaceKey: space,
+    createVersion: !versions.some((item) => item.name === 'Shopping App v2.0'),
+    createIssues: scenarioIssues.filter((item) => !issues.has(item.index))
+      .map((item) => ({ title: item.summary, due: dueDate(item.dueOffset) })),
+    createPages: pages.filter((page) => !page.exists).map((page) => page.title),
+    createDependencies: scenarioLinks.flatMap(([from, to]) => {
+      const source = issues.get(from), target = issues.get(to);
+      if (target && (source?.fields?.issuelinks || []).some((link) =>
+        link.type?.outward === 'blocks' && link.outwardIssue?.key === target.key)) return [];
+      return [`${source?.key || scenarioIssues.find((item) => item.index === from).summary} blocks ${target?.key || scenarioIssues.find((item) => item.index === to).summary}`];
+    }),
+  };
+  return { ...plan, preview: JSON.stringify(plan) };
+}
+
+export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl, accountId = '', confirmed, preview }) {
+  if (confirmed !== true || typeof preview !== 'string') throw new Error('Confirm the exact sample scenario first.');
   const project = typeof projectKey === 'string' ? projectKey.trim().toUpperCase() : '';
   // Personal space keys ("~7120...") are case-sensitive: never change their case.
   const space = normalizeSpaceKey(spaceKey);
@@ -222,6 +250,8 @@ export async function seedShoppingScenario({ projectKey, spaceKey, siteUrl, acco
     throw new Error('The Jira site URL is unavailable; reload the project page and retry.');
   }
 
+  const latest = await previewShoppingScenario({ projectKey: project, spaceKey: space });
+  if (latest.preview !== preview) throw new Error('Sample data changed. Review the updated preview before trying again.');
   const resolvedSpace = await resolveSpace(space);
   const versionId = await getOrCreateVersion(project);
   const existing = await findSeedIssues(project);
