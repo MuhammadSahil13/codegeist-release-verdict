@@ -2,11 +2,11 @@
 
 **Release Verdict helps software teams decide whether to ship by putting Jira blockers, past incidents, and the evidence behind the call in one place.**
 
-[Watch the demo GIF](https://github.com/MuhammadSahil13/codegeist-release-verdict/blob/main/docs/demo/release-verdict-demo.gif) · [Install for judges](#install-for-judges) · [See how it works](#under-the-hood)
+[Watch the demo GIF](https://github.com/MuhammadSahil13/codegeist-release-verdict/blob/main/demo.gif) · [Install for judges](#install-for-judges) · [See how it works](#under-the-hood)
 
 In the **Shopping App v2.0** demo, the team is about to ship one-click payment. The Payment API is overdue, and a previous incident shows how retries can charge a customer twice. Would you ship? Release Verdict brings those clues together and recommends **Wait**, so the team knows what to check before releasing.
 
-![Release Verdict demo: live release risks, dependency blockers, and the Rovo Agent in Jira](docs/demo/release-verdict-demo.gif)
+![Release Verdict demo: live release risks, dependency blockers, and the Rovo Agent in Jira](demo.gif)
 
 ## Highlights
 
